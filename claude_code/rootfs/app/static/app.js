@@ -486,8 +486,28 @@ function addFiles(files, fromPicker = false) {
   renderAttachments();
 }
 
-$("#btn-attach").onclick = () => $("#file").click();
-$("#file").addEventListener("change", (e) => { addFiles(e.target.files, true); e.target.value = ""; });
+// Android-App von Home Assistant vor 2026.11: Mit "multiple" liefert der Auswahldialog die Fotos als ClipData, die App
+// gab sie nicht an die Seite weiter – es kam gar keine Datei an (home-assistant/android#7548). Dort nur ein Bild pro Auswahl.
+const HA_APP = navigator.userAgent.match(/Home ?Assistant\/(\d+)\.(\d+)/);
+const OLD_HA_ANDROID = !!HA_APP && /Android/.test(navigator.userAgent) && (+HA_APP[1] * 100 + +HA_APP[2]) < 202611;
+if (OLD_HA_ANDROID) $("#file").removeAttribute("multiple");
+
+/** Ablauf der Bildauswahl ins Protokoll des Add-ons schreiben (am Handy sonst nicht nachvollziehbar). */
+function clientLog(event, extra = {}) {
+  try {
+    fetch("api/clientlog", { method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ event, ua: navigator.userAgent, ...extra }), keepalive: true }).catch(() => {});
+  } catch { /* egal */ }
+}
+
+$("#btn-attach").onclick = () => { clientLog("Bildauswahl geöffnet", { multiple: $("#file").multiple }); $("#file").click(); };
+$("#file").addEventListener("change", (e) => {
+  const files = [...e.target.files];
+  clientLog("Bildauswahl fertig", { files: files.map((f) => `${f.name || "?"} (${f.type || "ohne Typ"}, ${f.size} B)`) });
+  addFiles(files, true); e.target.value = "";
+});
+// Abbrechen und "App hat nichts übergeben" sehen im Browser gleich aus – nur protokollieren
+$("#file").addEventListener("cancel", () => clientLog("Bildauswahl ohne Datei beendet", { multiple: $("#file").multiple }));
 document.addEventListener("paste", (e) => {
   const files = [...(e.clipboardData?.files || [])];
   if (files.some((f) => f.type.startsWith("image/")) && !$("#app").classList.contains("hidden")) {

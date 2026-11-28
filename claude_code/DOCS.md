@@ -30,6 +30,9 @@ es auch mit **Strg+V** (z. B. ein Screenshot) oder per Ziehen und Ablegen. Bis z
 JPG, PNG, WebP oder GIF. HEIC-Fotos (iPhone, manche Android-Kameras) wandelt der Browser in JPEG um, soweit er es
 kann – Safari kann es, Chrome meist nicht. Dann in der Kamera-App „Kompatibel“ bzw. JPEG einstellen.
 Ein angefangener Text und schon hochgeladene Bilder bleiben erhalten, wenn das Handy die Seite zwischendurch neu lädt.
+In der Android-App von Home Assistant vor Version 2026.11 geht nur ein Bild pro Auswahl (Fehler der App) – für
+weitere Bilder nochmal anhängen oder die App aktualisieren. Kommt ein Bild nicht an, zeigt das Protokoll des Add-ons
+unter „Browser: Bildauswahl …“, was der Browser geliefert hat.
 
 Claude sieht die Bilder und kann sie beschreiben oder auswerten. Beispiele: „Was bedeutet diese
 Fehlermeldung?“ mit einem Screenshot, „Baue mir eine Karte wie auf dem Bild“ oder „Nimm das Foto als

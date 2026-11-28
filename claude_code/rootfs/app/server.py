@@ -635,6 +635,20 @@ async def api_upload(req):
                               "original": info["original"]})
 
 
+async def api_clientlog(req):
+    """Ablauf der Bildauswahl im Browser – nur fürs Protokoll (Fehlersuche am Handy)."""
+    try:
+        body = await req.json()
+    except (ValueError, UnicodeDecodeError):
+        raise web.HTTPBadRequest(text="Kein JSON")
+    if not isinstance(body, dict):
+        raise web.HTTPBadRequest(text="Kein JSON")
+    event = str(body.get("event", ""))[:80]
+    details = {k: v for k, v in body.items() if k in ("files", "multiple", "ua")}
+    log.info("Browser: %s %s", event, json.dumps(details, ensure_ascii=False)[:1500])
+    return web.Response(status=204)
+
+
 async def api_upload_get(req):
     try:
         info = uploaded_image(req.match_info["id"])
@@ -760,6 +774,7 @@ def main():
     app.add_routes([
         web.get("/", index),
         web.post("/api/upload", api_upload),
+        web.post("/api/clientlog", api_clientlog),
         web.get("/api/upload/{id}", api_upload_get),
         web.get(r"/api/sessions/{sid}/image/{line:\d+}/{idx:\d+}", api_session_image),
         web.get("/ws", ws_handler),

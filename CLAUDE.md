@@ -26,6 +26,9 @@ Chat-Oberfläche (`rootfs/app/server.py` + `static/`), startet `claude` im strea
   `sessionStorage` `cc-draft`. Dateien aus der Auswahl ohne Typprüfung annehmen (Android liefert teils `type` ""),
   alles außer JPEG/PNG/WebP/GIF im Browser per Canvas in JPEG wandeln (HEIC nur, wo der Browser es kann; Alpine hat
   `py3-pillow_heif` nur in edge/testing). Datei-Input nicht `display:none` (WebViews).
+  HA-Android-App < 2026.11 (User-Agent `Home Assistant/<jahr>.<monat>`) liefert bei `multiple` keine Datei
+  (ClipData ignoriert, home-assistant/android#7548) → dort `multiple` entfernen. `POST api/clientlog` schreibt
+  Öffnen/Ergebnis/`cancel` der Auswahl ins Add-on-Protokoll.
 - Lokal testen: `CC_CLAUDE` auf ein Ersatz-`claude` (antwortet auf `auth status --json`, stream-json, schreibt JSONL
   nach `CLAUDE_CONFIG_DIR`), dazu `CC_CWD`, `CC_UPLOADS`, `CC_ORIGINALS`, `CC_OPTIONS`, `CC_UI_SETTINGS`, `CC_PORT`.
 

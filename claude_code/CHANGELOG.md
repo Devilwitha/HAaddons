@@ -1,5 +1,12 @@
 # Änderungen
 
+## 0.3.2
+
+- Bilder anhängen in der Android-App von Home Assistant: Versionen vor 2026.11 geben bei einer Auswahl mit mehreren
+  erlaubten Bildern gar keine Datei an die Seite weiter (auch nicht bei nur einem gewählten Foto). In diesen
+  App-Versionen wählt man jetzt ein Bild pro Auswahl – für weitere Bilder einfach nochmal auf die Büroklammer tippen
+- Öffnen und Ergebnis der Bildauswahl stehen im Protokoll des Add-ons („Browser: Bildauswahl …“)
+
 ## 0.3.1
 
 - Bilder vom Handy kommen jetzt an:
