@@ -21,6 +21,11 @@ Chat-Oberfläche (`rootfs/app/server.py` + `static/`), startet `claude` im strea
   1568 px nach `/data/uploads` (2 Tage), Original nach `/share/claude/uploads` (30 Tage). Gesendet als
   `image`-Blöcke plus Text mit `[Angehängte Bilder (Originale): …]` (wird in der Anzeige entfernt). Verlauf liefert
   Bilder über `/api/sessions/<id>/image/<zeile>/<block>` aus der JSONL.
+- Handy: Während Galerie/Kamera offen sind, reißt der WebSocket ab – `send()` puffert `send`/`perm` in `S.outbox`
+  bis `onopen`, `visibilitychange` verbindet nach > 8 s Abwesenheit neu. Entwurf (Text + fertige Bild-IDs) in
+  `sessionStorage` `cc-draft`. Dateien aus der Auswahl ohne Typprüfung annehmen (Android liefert teils `type` ""),
+  alles außer JPEG/PNG/WebP/GIF im Browser per Canvas in JPEG wandeln (HEIC nur, wo der Browser es kann; Alpine hat
+  `py3-pillow_heif` nur in edge/testing). Datei-Input nicht `display:none` (WebViews).
 - Lokal testen: `CC_CLAUDE` auf ein Ersatz-`claude` (antwortet auf `auth status --json`, stream-json, schreibt JSONL
   nach `CLAUDE_CONFIG_DIR`), dazu `CC_CWD`, `CC_UPLOADS`, `CC_ORIGINALS`, `CC_OPTIONS`, `CC_UI_SETTINGS`, `CC_PORT`.
 

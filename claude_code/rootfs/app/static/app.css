@@ -215,6 +215,8 @@ svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width:
 /* ---------- Bilder ---------- */
 .main { position: relative; }
 .attach { margin-left: -6px; }
+/* Nicht display:none: manche WebViews (HA-App) öffnen die Auswahl sonst nicht */
+.file-input { position: absolute; width: 1px; height: 1px; opacity: 0; overflow: hidden; pointer-events: none; }
 .attachments { display: flex; flex-wrap: wrap; gap: 8px; padding: 2px 0 10px; }
 .att { position: relative; width: 64px; height: 64px; border-radius: 12px; overflow: hidden; border: 1px solid var(--border-strong); background: var(--code); flex: none; }
 .att img { width: 100%; height: 100%; object-fit: cover; display: block; cursor: zoom-in; }

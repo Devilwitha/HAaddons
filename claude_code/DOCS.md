@@ -27,7 +27,9 @@ gespeichert.
 ## Bilder anhängen
 Mit der **Büroklammer** im Eingabefeld hängst du Bilder an, am Handy auch direkt mit der Kamera. Am PC geht
 es auch mit **Strg+V** (z. B. ein Screenshot) oder per Ziehen und Ablegen. Bis zu 10 Bilder pro Nachricht,
-JPG, PNG, WebP oder GIF.
+JPG, PNG, WebP oder GIF. HEIC-Fotos (iPhone, manche Android-Kameras) wandelt der Browser in JPEG um, soweit er es
+kann – Safari kann es, Chrome meist nicht. Dann in der Kamera-App „Kompatibel“ bzw. JPEG einstellen.
+Ein angefangener Text und schon hochgeladene Bilder bleiben erhalten, wenn das Handy die Seite zwischendurch neu lädt.
 
 Claude sieht die Bilder und kann sie beschreiben oder auswerten. Beispiele: „Was bedeutet diese
 Fehlermeldung?“ mit einem Screenshot, „Baue mir eine Karte wie auf dem Bild“ oder „Nimm das Foto als

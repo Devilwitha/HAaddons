@@ -237,15 +237,37 @@ function permDone(id, allow) {
 }
 
 // ------------------------------------------------------------------ WebSocket
-function send(o) { if (S.ws && S.ws.readyState === 1) S.ws.send(JSON.stringify(o)); }
+// Nachrichten und Antworten auf Rückfragen warten, bis die Verbindung steht: Am Handy reißt sie ab, während Kamera
+// oder Galerie offen sind – ohne Warteschlange ginge eine direkt danach gesendete Nachricht verloren.
+S.outbox = [];
+function send(o) {
+  if (S.ws && S.ws.readyState === 1) S.ws.send(JSON.stringify(o));
+  else if (o.t === "send" || o.t === "perm") { S.outbox.push(o); if (!S.ws) connect(); }
+}
 
 function connect() {
+  clearTimeout(S.retry);
   const url = `${location.protocol === "https:" ? "wss" : "ws"}://${location.host}${location.pathname.replace(/[^/]*$/, "")}ws`;
   const ws = new WebSocket(url);
   S.ws = ws;
-  ws.onmessage = (ev) => handle(JSON.parse(ev.data));
-  ws.onclose = () => { S.ws = null; setTimeout(connect, 2000); };
+  ws.onopen = () => { for (const o of S.outbox.splice(0)) ws.send(JSON.stringify(o)); };
+  ws.onmessage = (ev) => { if (S.ws === ws) handle(JSON.parse(ev.data)); };
+  ws.onclose = () => { if (S.ws !== ws) return; S.ws = null; S.retry = setTimeout(connect, 2000); };
 }
+
+// Zurück auf der Seite (nach Galerie, Kamera, App-Wechsel): War sie länger weg, ist die alte Verbindung oft schon tot,
+// ohne dass der Browser es merkt – dann gleich neu verbinden.
+let hiddenAt = 0;
+document.addEventListener("visibilitychange", () => {
+  if (document.hidden) { hiddenAt = Date.now(); return; }
+  if ($("#app").classList.contains("hidden")) return;
+  if (!S.ws) connect();
+  else if (S.ws.readyState > 1 || Date.now() - hiddenAt > 8000) {
+    const old = S.ws; S.ws = null;
+    try { old.close(); } catch { /* schon zu */ }
+    connect();
+  }
+});
 
 function handle(m) {
   switch (m.t) {
@@ -334,6 +356,27 @@ function updateSend() {
   const ready = S.att.some((a) => a.status === "ok");
   const uploading = S.att.some((a) => a.status === "up");
   $("#btn-send").disabled = uploading || (!input.value.trim() && !ready);
+  saveDraft();
+}
+
+// Entwurf (Text + fertig hochgeladene Bilder) merken: Am Handy beendet der Browser die Seite oft im Hintergrund, während
+// Kamera oder Galerie offen sind – danach lädt sie neu und der Anhang wäre weg.
+const DRAFT_KEY = "cc-draft";
+function saveDraft() {
+  try {
+    const att = S.att.filter((a) => a.status === "ok").map((a) => ({ id: a.id, url: a.url, name: a.name }));
+    if (!input.value && !att.length) sessionStorage.removeItem(DRAFT_KEY);
+    else sessionStorage.setItem(DRAFT_KEY, JSON.stringify({ text: input.value, att }));
+  } catch { /* ohne Speicher */ }
+}
+function restoreDraft() {
+  let d;
+  try { d = JSON.parse(sessionStorage.getItem(DRAFT_KEY) || "null"); } catch { d = null; }
+  if (!d || S.att.length || input.value) return;
+  input.value = d.text || "";
+  S.att = (d.att || []).filter((a) => a && a.id && a.url).slice(0, MAX_ATT)
+    .map((a) => ({ status: "ok", id: a.id, url: a.url, name: a.name || "Bild", preview: a.url }));
+  renderAttachments(); autosize();
 }
 
 function renderAttachments() {
@@ -347,7 +390,7 @@ function renderAttachments() {
     img.onclick = () => openLightbox(a.preview);
     const x = el("button", "att-x", "×");
     x.type = "button"; x.setAttribute("aria-label", "Entfernen");
-    x.onclick = () => { URL.revokeObjectURL(a.preview); S.att = S.att.filter((b) => b !== a); renderAttachments(); };
+    x.onclick = () => { revoke(a); S.att = S.att.filter((b) => b !== a); renderAttachments(); };
     item.append(img, x);
     if (a.status === "up") item.append(el("span", "att-spin"));
     if (a.status === "err") item.append(el("span", "att-err", "!"));
@@ -358,43 +401,82 @@ function renderAttachments() {
   updateSend();
 }
 
+function revoke(a) { if (a.preview && a.preview.startsWith("blob:")) URL.revokeObjectURL(a.preview); }
+
 function clearAttachments() {
-  for (const a of S.att) URL.revokeObjectURL(a.preview);
+  for (const a of S.att) revoke(a);
   S.att = [];
   renderAttachments();
 }
 
-/** Sehr große Bilder vor dem Hochladen verkleinern (Ingress nimmt höchstens 16 MB an). */
-async function shrink(file) {
-  if (file.size <= MAX_BYTES) return file;
-  const bmp = await createImageBitmap(file);
-  const scale = Math.min(1, 4096 / Math.max(bmp.width, bmp.height));
+// Formate, die der Server (Pillow) direkt liest. Alles andere – vor allem HEIC/HEIF von Handys – wandelt der Browser
+// in JPEG um, soweit er es selbst anzeigen kann (Safari kann HEIC, Chrome/Firefox meist nicht).
+const SERVER_TYPES = /^image\/(jpeg|png|webp|gif)$/;
+const isHeic = (f) => /^image\/hei[cf]/.test(f.type) || /\.hei[cf]$/i.test(f.name || "");
+
+async function toJpeg(file, maxEdge) {
+  let src;
+  try {
+    src = await createImageBitmap(file);
+  } catch {
+    // Ältere Browser: über ein <img> dekodieren
+    src = await new Promise((resolve, reject) => {
+      const img = new Image(), url = URL.createObjectURL(file);
+      img.onload = () => { URL.revokeObjectURL(url); resolve(img); };
+      img.onerror = () => { URL.revokeObjectURL(url); reject(new Error("nicht lesbar")); };
+      img.src = url;
+    });
+  }
+  const w = src.width || src.naturalWidth, h = src.height || src.naturalHeight;
+  const scale = Math.min(1, maxEdge / Math.max(w, h));
   const canvas = document.createElement("canvas");
-  canvas.width = Math.round(bmp.width * scale); canvas.height = Math.round(bmp.height * scale);
-  canvas.getContext("2d").drawImage(bmp, 0, 0, canvas.width, canvas.height);
+  canvas.width = Math.round(w * scale); canvas.height = Math.round(h * scale);
+  canvas.getContext("2d").drawImage(src, 0, 0, canvas.width, canvas.height);
+  if (src.close) src.close();
   const blob = await new Promise((r) => canvas.toBlob(r, "image/jpeg", 0.9));
-  return new File([blob], file.name.replace(/\.\w+$/, "") + ".jpg", { type: "image/jpeg" });
+  if (!blob) throw new Error("Umwandeln fehlgeschlagen");
+  return new File([blob], (file.name || "bild").replace(/\.\w+$/, "") + ".jpg", { type: "image/jpeg" });
+}
+
+/** Für den Server vorbereiten: unbekannte Formate (HEIC) in JPEG umwandeln, sehr große Bilder verkleinern
+ *  (Ingress nimmt höchstens 16 MB pro Anfrage an). */
+async function prepare(file) {
+  if (SERVER_TYPES.test(file.type) && file.size <= MAX_BYTES) return file;
+  try {
+    return await toJpeg(file, 4096);
+  } catch (e) {
+    if (isHeic(file)) {
+      throw new Error("HEIC-Foto kann dieser Browser nicht umwandeln. In der Kamera-App „Kompatibel“/JPEG einstellen " +
+        "oder das Foto als JPG teilen (Screenshots gehen immer)");
+    }
+    if (file.size > MAX_BYTES) throw new Error("Bild größer als 15 MB");
+    return file;                            // der Server prüft selbst und meldet, was nicht geht
+  }
 }
 
 async function uploadAttachment(a, file) {
   try {
-    const body = await shrink(file);
+    const body = await prepare(file);
     const res = await fetch("api/upload", {
       method: "POST", body,
-      headers: { "Content-Type": body.type || "application/octet-stream", "X-Filename": encodeURIComponent(file.name || "bild") },
+      headers: { "Content-Type": body.type || "application/octet-stream", "X-Filename": encodeURIComponent(body.name || file.name || "bild") },
     });
     if (!res.ok) throw new Error((await res.text()) || `Fehler ${res.status}`);
     const r = await res.json();
     Object.assign(a, { status: "ok", id: r.id, url: r.url });
   } catch (e) {
-    Object.assign(a, { status: "err", error: `${a.name}: ${e.message || "Hochladen fehlgeschlagen"}` });
+    const msg = e instanceof TypeError ? "Verbindung unterbrochen – nochmal anhängen" : (e.message || "Hochladen fehlgeschlagen");
+    Object.assign(a, { status: "err", error: `${a.name}: ${msg}` });
   }
   renderAttachments();
 }
 
-function addFiles(files) {
-  const images = [...files].filter((f) => f.type.startsWith("image/") || /\.(jpe?g|png|webp|gif|heic)$/i.test(f.name));
-  if (!images.length) return;
+function addFiles(files, fromPicker = false) {
+  // Aus der Auswahl (accept="image/*") alles nehmen: Handys liefern manche Fotos ohne Dateityp oder Endung
+  const list = [...files];
+  const images = fromPicker ? list
+    : list.filter((f) => f.type.startsWith("image/") || /\.(jpe?g|png|webp|gif|hei[cf])$/i.test(f.name));
+  if (!images.length) { if (list.length) alert("Das ist kein Bild."); return; }
   for (const file of images) {
     if (S.att.length >= MAX_ATT) { alert(`Höchstens ${MAX_ATT} Bilder pro Nachricht.`); break; }
     const a = { status: "up", name: file.name || "Bild", preview: URL.createObjectURL(file) };
@@ -402,11 +484,10 @@ function addFiles(files) {
     uploadAttachment(a, file);
   }
   renderAttachments();
-  input.focus();
 }
 
 $("#btn-attach").onclick = () => $("#file").click();
-$("#file").addEventListener("change", (e) => { addFiles(e.target.files); e.target.value = ""; });
+$("#file").addEventListener("change", (e) => { addFiles(e.target.files, true); e.target.value = ""; });
 document.addEventListener("paste", (e) => {
   const files = [...(e.clipboardData?.files || [])];
   if (files.some((f) => f.type.startsWith("image/")) && !$("#app").classList.contains("hidden")) {
@@ -488,6 +569,7 @@ async function boot() {
   showRc(st.remote); greet();
   if (!S.ws) connect();
   if (st.session) await openSession(st.session, false); else await loadSessions();
+  restoreDraft();
   setBusy(st.busy); setAuto(!!st.auto);
   setInterval(async () => { try { showRc((await status()).remote); } catch {} }, 15000);
 }

@@ -317,7 +317,7 @@ def store_image(data: bytes, filename: str) -> dict:
         img = Image.open(io.BytesIO(data))
         img.load()
     except (UnidentifiedImageError, OSError) as err:
-        raise ValueError("Kein lesbares Bild (JPG, PNG, WebP oder GIF)") from err
+        raise ValueError("Kein lesbares Bild (JPG, PNG, WebP oder GIF; HEIC nur, wenn der Browser es umwandelt)") from err
     fmt = (img.format or "").upper()
     img = ImageOps.exif_transpose(img)
     has_alpha = img.mode in ("RGBA", "LA") or (img.mode == "P" and "transparency" in img.info)
@@ -624,10 +624,11 @@ async def api_upload(req):
     if len(data) > MAX_UPLOAD:
         raise web.HTTPRequestEntityTooLarge(max_size=MAX_UPLOAD, actual_size=len(data),
                                             text="Bild größer als 15 MB")
+    name = unquote(req.headers.get("X-Filename") or "bild")
     try:
-        name = unquote(req.headers.get("X-Filename") or "bild")
         info = await asyncio.to_thread(store_image, data, name)
     except ValueError as err:
+        log.warning("Bild abgelehnt: %s (%s, %d Bytes): %s", name, req.content_type, len(data), err)
         raise web.HTTPBadRequest(text=str(err))
     log.info("Bild angehängt: %s (%sx%s)", info["name"], info["width"], info["height"])
     return web.json_response({"id": info["id"], "url": f"api/upload/{info['id']}", "name": info["name"],
