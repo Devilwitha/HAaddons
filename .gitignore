@@ -11,6 +11,8 @@ pc_agent/venv/
 pc_agent/dist/
 pc_agent/build/
 pc_agent/*.spec
+pc_agent/.auto-update
+pc_agent/usage.json
 
 # WerWarDas (werwardas-apps/)
 werwardas-apps/windows/**/bin/

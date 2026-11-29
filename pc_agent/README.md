@@ -8,9 +8,19 @@ in den Einstellungen eingetragene Home Assistant gesendet, sonst nirgendwohin.
 
 ## Was in Home Assistant erscheint
 - **Kamera „Bildschirm“** – Screenshot des Desktops im eingestellten Takt
-- **Sensoren** – CPU, RAM, Temperatur, aktives Fenster, Betriebszeit (Akku nur bei
+- **Sensoren** – CPU, RAM, Temperatur, aktives Fenster, Betriebszeit, letzter Start,
+  Datenträger (belegt in %, frei in GB), Download/Upload in Mbit/s (Akku nur bei
   Laptops; Temperatur unter Linux immer, unter Windows nur mit Sensorquelle wie
   LibreHardwareMonitor)
+- **Programme & Spielzeit** (abschaltbar):
+  - **Aktives Programm** mit **Laufzeit** (seit dem Start des Programms); als Attribute
+    Pfad, Startzeit, wie lange es schon im Vordergrund ist und die Zeit heute
+  - **Laufende Programme** – Anzahl der Programme mit Fenster, als Attribut die Liste mit
+    Laufzeit und Fenstertitel
+  - **Aktuelles Spiel**, **Laufzeit aktuelles Spiel**, **Spielt gerade** (an/aus)
+  - **Spielzeit heute**, **Bildschirmzeit heute** (mit gestern und den letzten 7 Tagen als
+    Attribut), **Meistgenutzt heute** (Top 10 als Attribut)
+  - **Benutzer aktiv**, **Leerlauf** (Minuten ohne Maus/Tastatur), **Gesperrt**
 - **Knöpfe** – Herunterfahren, Neustart, Sperren, Energie sparen, Herunterfahren abbrechen
 - **Medien & Ton** – Lautstärke-Regler, Ton stumm, Mikrofon stumm, Wiedergabe/Pause,
   nächster/vorheriger Titel
@@ -37,6 +47,21 @@ in den Einstellungen eingetragene Home Assistant gesendet, sonst nirgendwohin.
     und diese `.url`-Datei über „Programm/Datei …“ wählen – der Link wird daraus übernommen.
   - Der jeweilige Launcher (Steam, Epic …) muss installiert und angemeldet sein.
 
+## Programme & Spielzeit – was wird wie gezählt?
+- Alle 5 Sekunden prüft der Agent, welches Programm im Vordergrund ist. **Bildschirmzeit**
+  und die Zeit pro Programm zählen nur, solange der Bildschirm nicht gesperrt ist und du
+  Maus oder Tastatur benutzt hast (Einstellung „Inaktiv nach (Minuten)“, Vorgabe 10).
+- **Spiele** erkennt der Agent an Steam (gerade gestartetes Spiel) und am Installationsordner
+  (`steamapps\common`, Epic Games, GOG, Ubisoft, Xbox, EA, Battle.net, Heroic, Lutris).
+  Ein Spiel im Vordergrund zählt auch ohne Maus/Tastatur – Gamepads meldet Windows nicht als
+  Eingabe. Läuft es im Hintergrund, zählt es nur, solange du am PC aktiv bist.
+- Die Tageswerte liegen in `usage.json` neben der `config.json` (31 Tage Verlauf) und
+  beginnen um Mitternacht neu. In HA haben „Spielzeit heute“ und „Bildschirmzeit heute“
+  `state_class: total_increasing`, damit landen sie auch in den Langzeit-Statistiken.
+- Linux: aktives Programm über `xdotool`/`kdotool`, Fensterliste über `wmctrl`, Leerlauf über
+  `xprintidle` (X11) bzw. GNOME, Sperre über `loginctl`. Fehlt ein Werkzeug, wird die
+  jeweilige Entität nicht angelegt; Spiele werden immer erkannt.
+
 ## Variante A – fertige .exe bauen (empfohlen)
 Einmalig, danach brauchst du kein Python mehr auf dem Ziel-PC.
 1. Ordner `pc_agent` auf einen PC mit Python 3 kopieren.
@@ -47,9 +72,16 @@ Einmalig, danach brauchst du kein Python mehr auf dem Ziel-PC.
 3. Ergebnis: `dist\HA PC Agent.exe`. Diese Datei irgendwohin kopieren und
    doppelklicken. Beim ersten Start öffnet sich das Einstellungsfenster.
 
-### Automatische Updates (Windows-.exe)
-Die .exe prüft kurz nach dem Start und dann **jede Stunde**, ob auf GitHub ein neueres
-**Release** liegt, lädt es und tauscht sich selbst aus (Programm startet kurz neu).
+### Automatische Updates
+Der Agent prüft kurz nach dem Start und dann **jede Stunde**, ob auf GitHub ein neueres
+**Release** liegt, und startet danach kurz neu:
+- **Windows-.exe:** lädt die neue .exe und tauscht sich selbst aus.
+- **Aus dem Quelltext** (Raspberry Pi, Steam Deck, Linux, Windows mit `install.ps1`): lädt den
+  Quelltext zum Release, prüft ihn (Version, alle Dateien vorhanden, Python-Dateien lesbar),
+  ersetzt die Programmdateien und installiert bei Bedarf neue Pakete. Einstellungen und venv
+  bleiben. Ein Entwicklungsordner (Git-Checkout, nicht über die Installer eingerichtet) wird
+  nicht angefasst.
+
 Abschaltbar im Fenster („Automatisch über GitHub aktualisieren"); dort auch „Update suchen".
 
 **Neue Version veröffentlichen:** Nummer in `version.py` erhöhen und nach `main` pushen.
@@ -63,8 +95,10 @@ Alternativ lokal bauen und hochladen (GitHub CLI nötig, einmalig `gh auth login
 powershell -ExecutionPolicy Bypass -File build.ps1 -Release
 ```
 
-> Hinweis: Eine bereits laufende alte .exe (ohne Update-Funktion) muss **einmalig**
-> von Hand durch die neue ersetzt werden; ab dann aktualisiert sie sich selbst.
+> Hinweis: Versionen bis 1.3.1 haben das Update nicht gefunden (GitHub benennt die Datei
+> beim Hochladen in `HA.PC.Agent.exe` um) bzw. konnten Quelltext-Installationen nicht
+> aktualisieren. Diese **einmalig** von Hand ersetzen (neue .exe laden bzw. Installer erneut
+> ausführen); ab 1.4.0 aktualisiert sich der Agent selbst.
 
 ## Variante B – aus dem Quelltext starten (Windows)
 1. `powershell -ExecutionPolicy Bypass -File install.ps1`

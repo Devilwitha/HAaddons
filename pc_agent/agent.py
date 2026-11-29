@@ -5,7 +5,9 @@ Einstellungsfenster, alles abschaltbar. Verbindet sich per MQTT mit dem eigenen
 Home Assistant und legt dort per MQTT-Discovery automatisch ein Gerät an mit:
 
   - Kamera: regelmäßiger Screenshot des Desktops
-  - Sensoren: CPU, RAM, aktives Fenster, Betriebszeit (Akku nur bei Laptops)
+  - Sensoren: CPU, RAM, aktives Fenster, Betriebszeit, Datenträger, Netzwerk (Akku nur bei Laptops)
+  - Programme & Spiele: aktives Programm mit Laufzeit, laufende Programme, aktuelles Spiel,
+    Bildschirm- und Spielzeit pro Tag, Leerlauf, Sperre (apptracker.py)
   - Schalter/Knöpfe: Herunterfahren, Neustart, Sperren, Energie sparen
   - Medien/Ton, Programme & Spiele
 
@@ -15,6 +17,7 @@ Dritte gesendet.
 """
 from __future__ import annotations
 
+import datetime as dt
 import io
 import json
 import logging
@@ -31,6 +34,7 @@ import paho.mqtt.client as mqtt
 import psutil
 from PIL import Image, ImageDraw
 
+import apptracker
 import osbackend as osb
 import updater
 from version import __version__ as APP_VERSION
@@ -49,8 +53,26 @@ DEFAULT_CONFIG = {
     "allow_power_commands": True,
     "media_controls": True,
     "auto_update": True,
+    "app_tracking": {"enabled": True, "idle_minutes": 10},
     "launchers": [],
 }
+
+# Entitäten der Programm-Erfassung: (Komponente, obj, Name, Einheit, Symbol, device_class, state_class, Voraussetzung)
+TRACKER_ENTITIES = [
+    ("sensor", "active_app", "Aktives Programm", None, "mdi:application", None, None, None),
+    ("sensor", "active_app_runtime", "Laufzeit aktives Programm", "min", "mdi:timer-outline", "duration", None, None),
+    ("sensor", "running_apps", "Laufende Programme", None, "mdi:application-cog", None, None, "windows"),
+    ("sensor", "game", "Aktuelles Spiel", None, "mdi:gamepad-variant", None, None, None),
+    ("sensor", "game_runtime", "Laufzeit aktuelles Spiel", "min", "mdi:timer-play-outline", "duration", None, None),
+    ("binary_sensor", "gaming", "Spielt gerade", None, "mdi:controller", None, None, None),
+    ("sensor", "game_today", "Spielzeit heute", "min", "mdi:gamepad-square", "duration", "total_increasing", None),
+    ("sensor", "screen_today", "Bildschirmzeit heute", "min", "mdi:monitor-eye", "duration", "total_increasing", None),
+    ("sensor", "top_app", "Meistgenutzt heute", None, "mdi:podium-gold", None, None, None),
+    ("binary_sensor", "user_active", "Benutzer aktiv", None, "mdi:account-check", None, None, "idle"),
+    ("sensor", "idle", "Leerlauf", "min", "mdi:sleep", "duration", None, "idle"),
+    ("binary_sensor", "locked", "Gesperrt", None, "mdi:monitor-lock", None, None, "lock"),
+]
+TRACKER_ATTRS = {"active_app", "running_apps", "game", "game_today", "screen_today", "top_app"}
 
 
 # --------------------------------------------------------------------------- Programme / Spiele / Links
@@ -148,13 +170,43 @@ def grab_screenshot(opts: dict) -> bytes | None:
     return buf.getvalue()
 
 
+_net_last: dict = {}
+
+
+def _net_rates() -> "tuple[float, float] | None":
+    """Download/Upload in Mbit/s seit dem letzten Aufruf (ohne Loopback)."""
+    try:
+        per = psutil.net_io_counters(pernic=True)
+    except Exception:
+        return None
+    nics = [v for k, v in per.items() if not k.lower().startswith(("lo", "loopback"))]
+    rx, tx = sum(v.bytes_recv for v in nics), sum(v.bytes_sent for v in nics)
+    now = time.monotonic()
+    last = dict(_net_last)
+    _net_last.update(t=now, rx=rx, tx=tx)
+    if not last or now - last["t"] <= 0 or rx < last["rx"] or tx < last["tx"]:
+        return None
+    secs = now - last["t"]
+    return round((rx - last["rx"]) * 8 / secs / 1e6, 2), round((tx - last["tx"]) * 8 / secs / 1e6, 2)
+
+
 def read_sensors() -> dict:
     data = {
         "cpu": round(psutil.cpu_percent(interval=None), 1),
         "ram": round(psutil.virtual_memory().percent, 1),
         "active_window": osb.active_window_title() or "—",
         "uptime": round((time.time() - psutil.boot_time()) / 3600, 1),
+        "last_boot": dt.datetime.fromtimestamp(psutil.boot_time()).astimezone().isoformat(timespec="seconds"),
     }
+    try:
+        du = psutil.disk_usage(osb.system_drive())
+        data["disk"] = round(du.percent, 1)
+        data["disk_free"] = round(du.free / 1e9, 1)
+    except Exception:
+        pass
+    rates = _net_rates()
+    if rates:
+        data["net_down"], data["net_up"] = rates
     try:
         bat = psutil.sensors_battery()
     except Exception:
@@ -190,6 +242,10 @@ class Agent:
         self._media_keys = cfg.get("media_controls", True) and osb.media_controls_available()
         self._audio = cfg.get("media_controls", True) and osb.AUDIO_AVAILABLE
         self._has_temp = osb.read_temperature() is not None
+        tr = cfg.get("app_tracking") or {}
+        self.tracker = (apptracker.AppTracker(osb.data_dir(), tr.get("idle_minutes", 10),
+                                              on_change=self._publish_tracker)
+                        if tr.get("enabled", True) else None)
 
         m = cfg.get("mqtt", {})
         self.client = mqtt.Client(mqtt.CallbackAPIVersion.VERSION2, client_id=self.node_id)
@@ -219,7 +275,12 @@ class Agent:
         sensors = [("cpu", "CPU-Auslastung", "%", "mdi:chip", None),
                    ("ram", "RAM-Auslastung", "%", "mdi:memory", None),
                    ("active_window", "Aktives Fenster", None, "mdi:window-restore", None),
-                   ("uptime", "Betriebszeit", "h", "mdi:clock-outline", None)]
+                   ("uptime", "Betriebszeit", "h", "mdi:clock-outline", None),
+                   ("last_boot", "Letzter Start", None, "mdi:restart", "timestamp"),
+                   ("disk", "Datenträger belegt", "%", "mdi:harddisk", None),
+                   ("disk_free", "Datenträger frei", "GB", "mdi:harddisk", "data_size"),
+                   ("net_down", "Download", "Mbit/s", "mdi:download-network", "data_rate"),
+                   ("net_up", "Upload", "Mbit/s", "mdi:upload-network", "data_rate")]
         if self._has_temp:
             sensors += [("temperature", "Temperatur", "°C", "mdi:thermometer", "temperature")]
         if has_battery():
@@ -235,6 +296,27 @@ class Agent:
             if dclass:
                 e["device_class"] = dclass
             entities.append(("sensor", obj, e))
+
+        # Programme & Spiele – abgeschaltete bzw. hier nicht mögliche Entitäten entfernen
+        for comp, obj, name, unit, icon, dclass, sclass, need in TRACKER_ENTITIES:
+            topic = f"{DISCOVERY_PREFIX}/{comp}/{self.node_id}/{obj}/config"
+            if not self._tracker_has(need):
+                self.client.publish(topic, "", retain=True)
+                continue
+            e = base_entity(obj, name)
+            e["state_topic"] = f"{self.base}/{comp}/{obj}"
+            e["icon"] = icon
+            if unit:
+                e["unit_of_measurement"] = unit
+            if dclass:
+                e["device_class"] = dclass
+            if sclass:
+                e["state_class"] = sclass
+            if comp == "binary_sensor":
+                e["payload_on"], e["payload_off"] = "ON", "OFF"
+            if obj in TRACKER_ATTRS:
+                e["json_attributes_topic"] = f"{self.base}/attr/{obj}"
+            entities.append((comp, obj, e))
 
         if self.cfg.get("screenshot", {}).get("enabled", True):
             cam = base_entity("screen", "Bildschirm")
@@ -322,6 +404,26 @@ class Agent:
             self._publish_audio_state()
         for i in range(len(self.cfg.get("launchers") or [])):
             client.subscribe(f"{self.base}/button/launch_{i}")
+        self._publish_tracker()
+
+    def _tracker_has(self, need) -> bool:
+        t = self.tracker
+        if t is None:
+            return False
+        return {"windows": t.windows_ok, "idle": t.idle_ok, "lock": t.lock_ok}.get(need, True)
+
+    def _publish_tracker(self):
+        t = self.tracker
+        if t is None or not t.snapshot:
+            return
+        snap = t.snapshot
+        for comp, obj, *_rest, need in TRACKER_ENTITIES:
+            if not self._tracker_has(need) or snap.get(obj) is None:
+                continue
+            self.client.publish(f"{self.base}/{comp}/{obj}", str(snap[obj]), retain=comp == "binary_sensor")
+            if obj in TRACKER_ATTRS:
+                self.client.publish(f"{self.base}/attr/{obj}",
+                                    json.dumps(snap.get(obj + "_attr") or {}, ensure_ascii=False))
 
     def _publish_audio_state(self):
         if not self._audio:
@@ -331,7 +433,10 @@ class Agent:
             self.client.publish(f"{self.base}/switch/mute/state", "ON" if osb.get_mute() else "OFF")
             self.client.publish(f"{self.base}/switch/mic_mute/state", "ON" if osb.get_mic_mute() else "OFF")
         except Exception:
-            log.exception("Audio-Status")
+            # z. B. kein Ausgabegerät angeschlossen – nur einmal ausführlich protokollieren
+            if not getattr(self, "_audio_err_logged", False):
+                self._audio_err_logged = True
+                log.exception("Audio-Status")
 
     def _on_disconnect(self, client, userdata, *args):
         if not self._stop.is_set():
@@ -388,6 +493,7 @@ class Agent:
                 for obj, val in read_sensors().items():
                     self.client.publish(f"{self.base}/sensor/{obj}", str(val))
                 self._publish_audio_state()
+                self._publish_tracker()
             except Exception:
                 log.exception("Sensoren")
             self._stop.wait(max(1, interval - 2))
@@ -410,10 +516,14 @@ class Agent:
         self.client.loop_start()
         threading.Thread(target=self._sensor_loop, daemon=True).start()
         threading.Thread(target=self._screenshot_loop, daemon=True).start()
+        if self.tracker:
+            threading.Thread(target=self.tracker.run, args=(self._stop,), daemon=True).start()
 
     def stop(self):
         self._stop.set()
         self.status = "getrennt"
+        if self.tracker:
+            self.tracker.save()
         try:
             self.client.publish(self.avail_topic, "offline", retain=True)
             time.sleep(0.2)
@@ -510,7 +620,7 @@ def run_gui(manager: Manager):
 
     root = tk.Tk()
     root.title(APP_NAME)
-    root.minsize(440, 680)
+    root.minsize(440, 740)
     try:
         root.iconbitmap(str(resource_path("icon.ico")))
     except Exception:
@@ -534,6 +644,8 @@ def run_gui(manager: Manager):
         "media": tk.BooleanVar(value=cfg.get("media_controls", True)),
         "autostart": tk.BooleanVar(value=osb.autostart_enabled()),
         "auto_update": tk.BooleanVar(value=cfg.get("auto_update", True)),
+        "track": tk.BooleanVar(value=cfg.get("app_tracking", {}).get("enabled", True)),
+        "idle": tk.StringVar(value=str(cfg.get("app_tracking", {}).get("idle_minutes", 10))),
     }
 
     pad = {"padx": 10, "pady": 4}
@@ -605,8 +717,8 @@ def run_gui(manager: Manager):
                     ).grid(row=row, column=0, columnspan=3, sticky="w", **pad)
     row += 1
     upd_text = "Automatisch über GitHub aktualisieren"
-    if not osb.is_frozen():
-        upd_text += "  (nur in der .exe)"
+    if not osb.is_frozen() and not updater.can_update_source():
+        upd_text += "  (nicht im Entwicklungsordner)"
     ttk.Checkbutton(frm, text=upd_text, variable=V["auto_update"]
                     ).grid(row=row, column=0, columnspan=2, sticky="w", **pad)
 
@@ -615,15 +727,17 @@ def run_gui(manager: Manager):
 
         def work():
             try:
-                res = updater.maybe_update(APP_VERSION, apply=osb.is_frozen(),
-                                           on_apply=manager.stop)
-                if res == "applying":
+                res = updater.maybe_update(APP_VERSION, apply=True, on_apply=manager.stop)
+                if res in ("applying", "restart"):
                     root.after(0, lambda: (status_var.set("Update wird installiert – Neustart …")))
                     time.sleep(0.5)
+                    if res == "restart":
+                        updater.restart_self()
                     os._exit(0)
                 elif res:
                     root.after(0, lambda: messagebox.showinfo(
-                        APP_NAME, f"Update verfügbar: {res}\n(wird in der .exe automatisch installiert)"))
+                        APP_NAME, f"Update verfügbar: {res}\n(hier nicht automatisch installierbar – "
+                                  "neu installieren bzw. git pull)"))
                     root.after(0, lambda: status_var.set(f"Update verfügbar: {res}"))
                 else:
                     root.after(0, lambda: (status_var.set(f"Aktuell ({APP_VERSION})."),
@@ -635,6 +749,12 @@ def run_gui(manager: Manager):
     ttk.Button(frm, text="Update suchen", command=on_check_update).grid(
         row=row, column=2, sticky="e", **pad)
     row += 1
+
+    section("Programme & Spielzeit")
+    ttk.Checkbutton(frm, text="Aktives Programm, Laufzeiten, Spiele und Bildschirmzeit an HA senden",
+                    variable=V["track"]).grid(row=row, column=0, columnspan=3, sticky="w", **pad)
+    row += 1
+    field("Inaktiv nach (Minuten)", V["idle"], width=8)
 
     # --- Programme & Spiele -----------------------------------------------
     section("Programme, Spiele & Links (je ein Button in HA)")
@@ -809,6 +929,7 @@ def run_gui(manager: Manager):
             "allow_power_commands": V["power"].get(),
             "media_controls": V["media"].get(),
             "auto_update": V["auto_update"].get(),
+            "app_tracking": {"enabled": V["track"].get(), "idle_minutes": max(1, num(V["idle"].get(), 10))},
             "launchers": launchers,
         }
 
@@ -917,6 +1038,9 @@ def _update_loop(manager: Manager):
                 if res == "applying":
                     log.info("Beende zum Update-Austausch.")
                     os._exit(0)
+                if res == "restart":
+                    log.info("Update installiert – starte neu.")
+                    updater.restart_self()
         except Exception:
             log.exception("Auto-Update")
         time.sleep(UPDATE_CHECK_SECONDS)

@@ -264,6 +264,23 @@ ESP32-CAM-Firmware (PlatformIO, Arduino-Core 2.x über espressif32@6.9.0) für W
   `FW_VERSION` über `PLATFORMIO_BUILD_FLAGS`, prüft per `grep`, dass sie in der Firmware steckt, und legt
   zusätzlich `bollisoft-cam-komplett.bin` (merge_bin, Adresse 0x0) fürs erste Flashen ab.
 
+## PC Agent (`pc_agent/`)
+Windows/Linux-Programm (tkinter + pystray, MQTT-Discovery, Topics `ha_pc_agent/<node>/…`), kein Add-on.
+`agent.py` (Agent, GUI, Discovery), `osbackend.py` (alles Plattformabhängige), `apptracker.py`, `updater.py`.
+- Version nur in `version.py`; eine Änderung auf `main` baut per Workflow `pc-agent-release.yml` die .exe und das Release
+  `pcagent-v<Version>`. GitHub benennt die hochgeladene `HA PC Agent.exe` in `HA.PC.Agent.exe` um – der Updater
+  vergleicht Namen deshalb ohne Leerzeichen/Punkte (bis 1.3.1 wurde nie ein Update gefunden).
+- Updater: .exe tauscht sich per Batch aus; Quelltext-Installationen laden
+  `codeload.github.com/…/tar.gz/refs/tags/pcagent-v…`, prüfen (Version in `version.py`, Pflichtdateien, `compile`, keine
+  `..`-Pfade) und ersetzen nur `pc_agent/` (ohne venv), danach `restart_self()`. Erlaubt nur mit `.auto-update` (legen die
+  Installer an), ohne Git-Checkout oder im Pfad von `install_pi.sh` – nie im Entwicklungsordner.
+- `apptracker.py`: alle 5 s Vordergrund-Programm (UWP über ApplicationFrameHost-Kindfenster), Spiele (Steam
+  `RunningAppID` oder Installationsordner der Launcher), Leerlauf (`GetLastInputInfo`, Gamepad zählt nicht → Spiel im
+  Vordergrund zählt immer), Sperre (Eingabe-Desktop ≠ „Default“). Tageswerte in `usage.json` (Datenordner), 31 Tage Verlauf.
+  Entitäten in `TRACKER_ENTITIES`; nicht unterstützte/abgeschaltete bekommen eine leere Discovery-Nachricht.
+- Lokal testen ohne Broker: `Agent(cfg)` mit Ersatz-`client` (publish/subscribe merken), `tracker.tick()` aufrufen;
+  `osb.foreground_pid`/`idle_seconds`/`screen_locked` ersetzen (eine getrennte RDP-Sitzung gilt als gesperrt).
+
 ## WerWarDas (`werwardas/`, `ollama/`, `werwardas-apps/`)
 Aufräum-Wächter, bis 11/2026 eigenes Repository `Devilwitha/werwardas` (Verlauf mit übernommen).
 - `werwardas/` und `ollama/` sind die Add-ons. Das Kamera-Add-on lädt beim Bauen das Archiv von HAaddons `main`

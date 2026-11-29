@@ -10,6 +10,7 @@
 set -e
 HERE="$(cd "$(dirname "$0")" && pwd)"
 cd "$HERE"
+touch .auto-update   # erlaubt dem Agent, sich selbst über GitHub zu aktualisieren
 
 echo ">> Virtuelle Umgebung anlegen …"
 python3 -m venv venv

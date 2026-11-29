@@ -5,6 +5,8 @@
 $ErrorActionPreference = "Stop"
 $here = Split-Path -Parent $MyInvocation.MyCommand.Path
 Set-Location $here
+# erlaubt dem Agent, sich selbst über GitHub zu aktualisieren
+if (-not (Test-Path "$here\.auto-update")) { New-Item -ItemType File "$here\.auto-update" | Out-Null }
 
 if (-not (Get-Command python.exe -ErrorAction SilentlyContinue)) {
     throw "Python wurde nicht gefunden. Bitte Python 3 installieren (python.org)."

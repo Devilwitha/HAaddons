@@ -710,6 +710,258 @@ def steam_games() -> list[dict]:
                 continue
             a = re.search(r'"appid"\s*"(\d+)"', t)
             n = re.search(r'"name"\s*"([^"]+)"', t)
+            d = re.search(r'"installdir"\s*"([^"]+)"', t)
             if a and n and a.group(1) not in _STEAM_SKIP and "Redistributable" not in n.group(1):
-                games[a.group(1)] = n.group(1)
-    return sorted(({"appid": a, "name": n} for a, n in games.items()), key=lambda x: x["name"].lower())
+                games[a.group(1)] = (n.group(1), d.group(1) if d else "")
+    return sorted(({"appid": a, "name": n, "installdir": d} for a, (n, d) in games.items()),
+                  key=lambda x: x["name"].lower())
+
+
+def steam_running_appid() -> int:
+    """AppID des Spiels, das Steam gerade ausführt (0 = keins oder unbekannt)."""
+    if IS_WINDOWS:
+        try:
+            import winreg
+            with winreg.OpenKey(winreg.HKEY_CURRENT_USER, r"Software\Valve\Steam") as k:
+                return int(winreg.QueryValueEx(k, "RunningAppID")[0] or 0)
+        except (OSError, ValueError):
+            return 0
+    import re
+    home = Path.home()
+    for f in (home / ".steam/registry.vdf", home / ".var/app/com.valvesoftware.Steam/.steam/registry.vdf"):
+        try:
+            m = re.search(r'"RunningAppID"\s*"(\d+)"', f.read_text(encoding="utf-8", errors="replace"))
+        except OSError:
+            continue
+        if m:
+            return int(m.group(1))
+    return 0
+
+
+# --------------------------------------------------------------------------- Programme im Vordergrund, Leerlauf, Sperre
+if IS_WINDOWS:
+    import ctypes
+    from ctypes import wintypes
+
+    _u32 = ctypes.windll.user32
+    _k32 = ctypes.windll.kernel32
+    _WNDENUMPROC = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
+    _u32.GetForegroundWindow.restype = wintypes.HWND
+    _u32.GetWindowThreadProcessId.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.DWORD)]
+    _u32.EnumWindows.argtypes = [_WNDENUMPROC, wintypes.LPARAM]
+    _u32.EnumChildWindows.argtypes = [wintypes.HWND, _WNDENUMPROC, wintypes.LPARAM]
+    _u32.IsWindowVisible.argtypes = [wintypes.HWND]
+    _u32.GetWindow.argtypes = [wintypes.HWND, wintypes.UINT]
+    _u32.GetWindow.restype = wintypes.HWND
+    _u32.GetWindowTextLengthW.argtypes = [wintypes.HWND]
+    _u32.GetWindowTextW.argtypes = [wintypes.HWND, wintypes.LPWSTR, ctypes.c_int]
+    _u32.GetWindowLongW.argtypes = [wintypes.HWND, ctypes.c_int]
+    _u32.OpenInputDesktop.restype = wintypes.HANDLE
+    _u32.GetUserObjectInformationW.argtypes = [wintypes.HANDLE, ctypes.c_int, ctypes.c_void_p,
+                                               wintypes.DWORD, ctypes.POINTER(wintypes.DWORD)]
+    _u32.CloseDesktop.argtypes = [wintypes.HANDLE]
+    _k32.GetTickCount.restype = wintypes.DWORD
+
+    class _LASTINPUTINFO(ctypes.Structure):
+        _fields_ = [("cbSize", wintypes.UINT), ("dwTime", wintypes.DWORD)]
+
+    def _hwnd_pid(hwnd) -> int:
+        pid = wintypes.DWORD()
+        _u32.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
+        return pid.value
+
+    def _cloaked(hwnd) -> bool:
+        """Unsichtbare UWP-Fenster (z. B. Einstellungen im Hintergrund) sind „cloaked“."""
+        val = ctypes.c_int(0)
+        try:
+            ctypes.windll.dwmapi.DwmGetWindowAttribute(wintypes.HWND(hwnd), 14, ctypes.byref(val), 4)
+        except Exception:
+            return False
+        return bool(val.value)
+
+
+def _proc_name(pid: int) -> str:
+    try:
+        import psutil
+        return psutil.Process(pid).name()
+    except Exception:
+        return ""
+
+
+def foreground_pid() -> "int | None":
+    """Prozess-ID des Programms im Vordergrund (None = unbekannt)."""
+    try:
+        if IS_WINDOWS:
+            hwnd = _u32.GetForegroundWindow()
+            if not hwnd:
+                return None
+            pid = _hwnd_pid(hwnd)
+            # UWP-Apps: das Fenster gehört ApplicationFrameHost, das eigentliche Programm steckt im Kindfenster
+            if _proc_name(pid).lower() == "applicationframehost.exe":
+                found: list[int] = []
+
+                def cb(h, _l):
+                    cp = _hwnd_pid(h)
+                    if cp and cp != pid:
+                        found.append(cp)
+                        return False
+                    return True
+                _u32.EnumChildWindows(hwnd, _WNDENUMPROC(cb), 0)
+                if found:
+                    pid = found[0]
+            return pid or None
+        if IS_LINUX:
+            for tool in ("xdotool", "kdotool"):
+                if _which(tool):
+                    r = _run([tool, "getactivewindow", "getwindowpid"], timeout=3)
+                    if r.returncode == 0 and r.stdout.strip().isdigit():
+                        return int(r.stdout.strip())
+    except Exception:
+        log.debug("Vordergrund-Prozess", exc_info=True)
+    return None
+
+
+def window_list_supported() -> bool:
+    return IS_WINDOWS or (IS_LINUX and _which("wmctrl"))
+
+
+def window_pids() -> "dict[int, str]":
+    """Programme mit sichtbarem Hauptfenster: {pid: Fenstertitel}."""
+    out: dict[int, str] = {}
+    try:
+        if IS_WINDOWS:
+            def cb(h, _l):
+                if not _u32.IsWindowVisible(h) or _u32.GetWindow(h, 4):     # 4 = GW_OWNER
+                    return True
+                if _u32.GetWindowLongW(h, -20) & 0x80:                        # WS_EX_TOOLWINDOW
+                    return True
+                n = _u32.GetWindowTextLengthW(h)
+                if n <= 0 or _cloaked(h):
+                    return True
+                buf = ctypes.create_unicode_buffer(n + 1)
+                _u32.GetWindowTextW(h, buf, n + 1)
+                pid = _hwnd_pid(h)
+                if pid and pid not in out:
+                    out[pid] = buf.value[:120]
+                return True
+            _u32.EnumWindows(_WNDENUMPROC(cb), 0)
+        elif IS_LINUX and _which("wmctrl"):
+            r = _run(["wmctrl", "-lp"], timeout=3)
+            for line in r.stdout.splitlines():
+                parts = line.split(None, 4)
+                if len(parts) >= 4 and parts[2].isdigit() and parts[1] != "-1" and int(parts[2]) > 0:
+                    out.setdefault(int(parts[2]), parts[4][:120] if len(parts) > 4 else "")
+    except Exception:
+        log.debug("Fensterliste", exc_info=True)
+    return out
+
+
+def idle_supported() -> bool:
+    return IS_WINDOWS or (IS_LINUX and (_which("xprintidle") or _which("gdbus")))
+
+
+def idle_seconds() -> "float | None":
+    """Sekunden seit der letzten Eingabe mit Maus/Tastatur (None = nicht ermittelbar).
+    Gamepads zählen unter Windows nicht als Eingabe."""
+    try:
+        if IS_WINDOWS:
+            lii = _LASTINPUTINFO()
+            lii.cbSize = ctypes.sizeof(_LASTINPUTINFO)
+            if not _u32.GetLastInputInfo(ctypes.byref(lii)):
+                return None
+            return ((_k32.GetTickCount() - lii.dwTime) & 0xFFFFFFFF) / 1000.0
+        if IS_LINUX:
+            if os.environ.get("DISPLAY") and _which("xprintidle"):
+                r = _run(["xprintidle"], timeout=3)
+                if r.returncode == 0 and r.stdout.strip().isdigit():
+                    return int(r.stdout.strip()) / 1000.0
+            if _which("gdbus") and "gnome" in _desktop():
+                r = _run(["gdbus", "call", "--session", "--dest", "org.gnome.Mutter.IdleMonitor",
+                          "--object-path", "/org/gnome/Mutter/IdleMonitor/Core",
+                          "--method", "org.gnome.Mutter.IdleMonitor.GetIdletime"], timeout=3)
+                import re
+                m = re.search(r"(\d+)", r.stdout)
+                if r.returncode == 0 and m:
+                    return int(m.group(1)) / 1000.0
+    except Exception:
+        log.debug("Leerlauf", exc_info=True)
+    return None
+
+
+def lock_supported() -> bool:
+    return IS_WINDOWS or (IS_LINUX and _which("loginctl"))
+
+
+def screen_locked() -> "bool | None":
+    """True, wenn der Bildschirm gesperrt ist (None = nicht ermittelbar)."""
+    try:
+        if IS_WINDOWS:
+            # Gesperrt (oder Anmeldebildschirm): Eingabe-Desktop ist "Winlogon" bzw. nicht zu öffnen
+            hdesk = _u32.OpenInputDesktop(0, False, 0x0001)           # DESKTOP_READOBJECTS
+            if not hdesk:
+                return True
+            try:
+                buf = ctypes.create_unicode_buffer(64)
+                need = wintypes.DWORD()
+                if not _u32.GetUserObjectInformationW(hdesk, 2, buf, ctypes.sizeof(buf), ctypes.byref(need)):
+                    return None
+                return buf.value.lower() != "default"
+            finally:
+                _u32.CloseDesktop(hdesk)
+        if IS_LINUX and _which("loginctl"):
+            r = _run(["loginctl", "show-session", "auto", "-p", "LockedHint", "--value"], timeout=3)
+            if r.returncode == 0 and r.stdout.strip() in ("yes", "no"):
+                return r.stdout.strip() == "yes"
+    except Exception:
+        log.debug("Sperre", exc_info=True)
+    return None
+
+
+_desc_cache: dict[str, str] = {}
+
+
+def program_name(exe: str, fallback: str) -> str:
+    """Lesbarer Programmname: unter Windows die Dateibeschreibung der .exe ("Google Chrome"), sonst der Prozessname."""
+    if not exe:
+        return fallback
+    if exe in _desc_cache:
+        return _desc_cache[exe]
+    name = ""
+    if IS_WINDOWS:
+        try:
+            name = _file_description(exe)
+        except Exception:
+            name = ""
+    if not name:
+        name = fallback[:-4] if fallback.lower().endswith(".exe") else fallback
+    _desc_cache[exe] = name
+    return name
+
+
+def _file_description(path: str) -> str:
+    ver = ctypes.windll.version
+    size = ver.GetFileVersionInfoSizeW(path, None)
+    if not size:
+        return ""
+    buf = ctypes.create_string_buffer(size)
+    if not ver.GetFileVersionInfoW(path, 0, size, buf):
+        return ""
+    ptr, length = ctypes.c_void_p(), wintypes.UINT()
+    langs = []
+    if ver.VerQueryValueW(buf, "\\VarFileInfo\\Translation", ctypes.byref(ptr), ctypes.byref(length)) \
+            and length.value >= 4:
+        words = ctypes.cast(ptr, ctypes.POINTER(wintypes.WORD * (length.value // 2))).contents
+        langs = [(words[i], words[i + 1]) for i in range(0, len(words) - 1, 2)]
+    langs += [(0x0409, 0x04B0), (0x0409, 0x04E4), (0x0407, 0x04B0), (0x0000, 0x04B0)]
+    for key in ("FileDescription", "ProductName"):
+        for lang, cp in langs:
+            q = f"\\StringFileInfo\\{lang:04x}{cp:04x}\\{key}"
+            if ver.VerQueryValueW(buf, q, ctypes.byref(ptr), ctypes.byref(length)) and length.value > 1:
+                text = ctypes.wstring_at(ptr.value, length.value).split("\x00")[0].strip()
+                if text:
+                    return text[:80]
+    return ""
+
+
+def system_drive() -> str:
+    return (os.environ.get("SystemDrive", "C:") + "\\") if IS_WINDOWS else "/"

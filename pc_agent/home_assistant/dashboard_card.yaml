@@ -16,6 +16,13 @@ cards:
       - entity: sensor.mein_pc_temperatur
       - entity: sensor.mein_pc_aktives_fenster
       - entity: sensor.mein_pc_betriebszeit
+      - entity: sensor.mein_pc_aktives_programm
+      - entity: sensor.mein_pc_laufzeit_aktives_programm
+      - entity: sensor.mein_pc_aktuelles_spiel
+      - entity: sensor.mein_pc_spielzeit_heute
+      - entity: sensor.mein_pc_bildschirmzeit_heute
+      - entity: sensor.mein_pc_meistgenutzt_heute
+      - entity: sensor.mein_pc_datentrager_belegt
       - entity: switch.mein_pc_screenshots_senden
       - entity: number.mein_pc_lautstarke
       - entity: switch.mein_pc_ton_stumm

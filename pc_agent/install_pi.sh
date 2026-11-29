@@ -45,6 +45,7 @@ fi
 # --------------------------------------------------------------- venv + Abhängigkeiten
 say "Python-Umgebung einrichten …"
 cd "$APPDIR"
+touch .auto-update   # erlaubt dem Agent, sich selbst über GitHub zu aktualisieren
 python3 -m venv --system-site-packages venv
 PY="$APPDIR/venv/bin/python"
 "$PY" -m pip install --quiet --upgrade pip
