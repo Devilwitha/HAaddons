@@ -62,6 +62,11 @@ in den Einstellungen eingetragene Home Assistant gesendet, sonst nirgendwohin.
   (`steamapps\common`, Epic Games, GOG, Ubisoft, Xbox, EA, Battle.net, Heroic, Lutris).
   Ein Spiel im Vordergrund zählt auch ohne Maus/Tastatur – Gamepads meldet Windows nicht als
   Eingabe. Läuft es im Hintergrund, zählt es nur, solange du am PC aktiv bist.
+- **Keine Spiele:** Wallpaper Engine, Lossless Scaling, OBS Studio, Soundpad und SteamVR
+  laufen zwar über Steam, zählen aber nie als Spiel. Eigene Ausnahmen trägst du im Fenster
+  unter „Keine Spiele (mit Komma)“ ein: den Namen oder den Ordner des Programms, z. B.
+  `Mein Tool, ToolOrdner`. Groß-/Kleinschreibung und Leerzeichen spielen keine Rolle.
+  Schon gezählte Spielzeit dieser Programme wird dabei aus `usage.json` entfernt.
 - Die Tageswerte liegen in `usage.json` neben der `config.json` (31 Tage Verlauf) und
   beginnen um Mitternacht neu. In HA haben „Spielzeit heute“ und „Bildschirmzeit heute“
   `state_class: total_increasing`, damit landen sie auch in den Langzeit-Statistiken.

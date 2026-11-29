@@ -278,6 +278,8 @@ Windows/Linux-Programm (tkinter + pystray, MQTT-Discovery, Topics `ha_pc_agent/<
   `RunningAppID` oder Installationsordner der Launcher), Leerlauf (`GetLastInputInfo`, Gamepad zählt nicht → Spiel im
   Vordergrund zählt immer), Sperre (Eingabe-Desktop ≠ „Default“). Tageswerte in `usage.json` (Datenordner), 31 Tage Verlauf.
   Entitäten in `TRACKER_ENTITIES`; nicht unterstützte/abgeschaltete bekommen eine leere Discovery-Nachricht.
+  Nicht-Spiele (Wallpaper Engine läuft über Steam und setzt `RunningAppID`!) in `NOT_GAMES`/`NOT_GAME_STEAM_IDS`
+  plus `app_tracking.ignore_games`; sonst filtert die fremde AppID echte Spiele aus.
 - PyInstaller onefile: Unterprozesse erben `_PYI_*`-Variablen; startet das Update-Batch damit die neue .exe, sucht
   sie den gelöschten `_MEI…`-Ordner („Failed to load Python DLL“). `osb.reset_frozen_env()` zu Beginn von `main()`
   entfernt sie und setzt `PYINSTALLER_RESET_ENVIRONMENT=1`; das Batch leert sie zusätzlich und wartet auch auf den

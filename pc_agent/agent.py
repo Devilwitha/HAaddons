@@ -55,7 +55,7 @@ DEFAULT_CONFIG = {
     "allow_power_commands": True,
     "media_controls": True,
     "auto_update": True,
-    "app_tracking": {"enabled": True, "idle_minutes": 10},
+    "app_tracking": {"enabled": True, "idle_minutes": 10, "ignore_games": []},
     "launchers": [],
 }
 
@@ -250,7 +250,8 @@ class Agent:
         if tr.get("enabled", True):
             try:
                 self.tracker = apptracker.AppTracker(osb.data_dir(), tr.get("idle_minutes", 10),
-                                                     on_change=self._publish_tracker)
+                                                     on_change=self._publish_tracker,
+                                                     ignore_games=tr.get("ignore_games") or [])
             except Exception:
                 log.exception("Programm-Erfassung nicht verfügbar – Agent läuft ohne sie")
 
@@ -660,6 +661,7 @@ def run_gui(manager: Manager):
         "auto_update": tk.BooleanVar(value=cfg.get("auto_update", True)),
         "track": tk.BooleanVar(value=cfg.get("app_tracking", {}).get("enabled", True)),
         "idle": tk.StringVar(value=str(cfg.get("app_tracking", {}).get("idle_minutes", 10))),
+        "ignore": tk.StringVar(value=", ".join(cfg.get("app_tracking", {}).get("ignore_games") or [])),
     }
 
     pad = {"padx": 10, "pady": 4}
@@ -769,6 +771,11 @@ def run_gui(manager: Manager):
                     variable=V["track"]).grid(row=row, column=0, columnspan=3, sticky="w", **pad)
     row += 1
     field("Inaktiv nach (Minuten)", V["idle"], width=8)
+    field("Keine Spiele (mit Komma)", V["ignore"])
+    ttk.Label(frm, text="Name oder Ordner, z. B. „Mein Tool“. Wallpaper Engine, Lossless Scaling, OBS, "
+                        "Soundpad und SteamVR zählen nie als Spiel.", foreground="#666",
+              wraplength=400).grid(row=row, column=0, columnspan=3, sticky="w", **pad)
+    row += 1
 
     # --- Programme & Spiele -----------------------------------------------
     section("Programme, Spiele & Links (je ein Button in HA)")
@@ -943,7 +950,8 @@ def run_gui(manager: Manager):
             "allow_power_commands": V["power"].get(),
             "media_controls": V["media"].get(),
             "auto_update": V["auto_update"].get(),
-            "app_tracking": {"enabled": V["track"].get(), "idle_minutes": max(1, num(V["idle"].get(), 10))},
+            "app_tracking": {"enabled": V["track"].get(), "idle_minutes": max(1, num(V["idle"].get(), 10)),
+                             "ignore_games": [x.strip() for x in V["ignore"].get().split(",") if x.strip()]},
             "launchers": launchers,
         }
 

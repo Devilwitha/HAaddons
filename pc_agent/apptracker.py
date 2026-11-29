@@ -10,7 +10,9 @@ Gezählt wird:
   - Spiel: solange es läuft, nicht gesperrt ist und es im Vordergrund ist oder der Benutzer aktiv ist.
 
 Ein Spiel erkennt der Agent an Steam („RunningAppID“) oder am Installationsordner der bekannten
-Spiele-Launcher (steamapps/common, Epic Games, GOG, Ubisoft, Xbox, EA …).
+Spiele-Launcher (steamapps/common, Epic Games, GOG, Ubisoft, Xbox, EA …). Programme, die über Steam
+laufen, aber keine Spiele sind (Wallpaper Engine …), stehen in NOT_GAMES; eigene Ausnahmen kommen aus
+der Einstellung „Keine Spiele“ (app_tracking.ignore_games).
 """
 from __future__ import annotations
 
@@ -18,6 +20,7 @@ import datetime as dt
 import json
 import logging
 import os
+import re
 import threading
 import time
 from pathlib import Path
@@ -40,6 +43,11 @@ GAME_DIRS = ("/steamapps/common/", "/epic games/", "/gog galaxy/games/", "/gog g
 # Hilfsprogramme in Spieleordnern, die selbst kein Spiel sind
 NOT_GAME_WORDS = ("launcher", "crash", "anticheat", "redist", "setup", "unins", "helper",
                   "service", "updater", "report", "vc_redist", "dxsetup", "steamerrorreporter")
+# Programme aus Spieleordnern bzw. von Steam, die keine Spiele sind (Name oder Ordner, Vergleich ohne
+# Groß-/Kleinschreibung, Leer- und Sonderzeichen: „wallpaper_engine“ = „Wallpaper Engine“)
+NOT_GAMES = ("Wallpaper Engine", "Lossless Scaling", "Soundpad", "OBS Studio", "SteamVR",
+             "Steamworks Common Redistributables", "Steam Linux Runtime")
+NOT_GAME_STEAM_IDS = {431960, 993090, 629520, 1905180, 250820, 228980}
 IGNORE_FOREGROUND = {"lockapp.exe", "logonui.exe", "searchhost.exe", "shellexperiencehost.exe",
                      "startmenuexperiencehost.exe", "textinputhost.exe"}
 
@@ -60,6 +68,10 @@ def _norm(path: str) -> str:
     return path.replace("\\", "/").lower()
 
 
+def _key(text: str) -> str:
+    return re.sub(r"[^0-9a-z]", "", str(text).lower())
+
+
 def _game_folder(path: str) -> "tuple[str, str] | None":
     """(Marker, Ordnername direkt unter dem Spieleordner) oder None."""
     low = _norm(path)
@@ -74,12 +86,14 @@ def _game_folder(path: str) -> "tuple[str, str] | None":
 
 
 class AppTracker:
-    def __init__(self, data_dir: Path, idle_minutes: float = 10, on_change=None):
+    def __init__(self, data_dir: Path, idle_minutes: float = 10, on_change=None, ignore_games=()):
         self.path = data_dir / "usage.json"
         self.idle_limit = max(1.0, float(idle_minutes)) * 60
         self.on_change = on_change                 # Aufruf bei Wechsel von Programm/Spiel/Aktivität
+        self.ignore = {k for k in map(_key, tuple(NOT_GAMES) + tuple(ignore_games or ())) if k}
         self.lock = threading.Lock()
         self.data = self._load()
+        self._drop_ignored()
         self.snapshot: dict = {}
         self._steam: dict = {"t": 0.0, "by_id": {}, "by_dir": {}}
         self._game_seen: dict[str, float] = {}     # Spielname -> Startzeit (falls kein Prozess bekannt)
@@ -106,6 +120,17 @@ class AppTracker:
         except Exception:
             log.warning("usage.json unlesbar – beginne neu")
         return {"today": self._empty_day(_today()), "history": []}
+
+    def _drop_ignored(self):
+        """Bereits gezählte Zeit von Programmen entfernen, die inzwischen nicht mehr als Spiel gelten."""
+        for day in [self.data["today"]] + list(self.data.get("history") or []):
+            games = day.get("games") or {}
+            for name in [n for n in games if self._ignored(n)]:
+                day["games_total"] = max(0, day.get("games_total", 0) - games.pop(name))
+                log.info("%s zählt nicht als Spiel – aus Spielzeit %s entfernt", name, day.get("date"))
+
+    def _ignored(self, *names) -> bool:
+        return any(_key(n) in self.ignore for n in names if n)
 
     def save(self):
         with self.lock:
@@ -154,10 +179,15 @@ class AppTracker:
         if not hit:
             return None
         marker, folder = hit
+        if self._ignored(folder):
+            return None
         if marker == "/steamapps/common/":
             by_dir = self._steam_maps()["by_dir"]
             if folder.lower() in by_dir:
-                return by_dir[folder.lower()]
+                gname, appid = by_dir[folder.lower()]
+                if appid in NOT_GAME_STEAM_IDS or self._ignored(gname):
+                    return None
+                return gname, appid
             if folder.lower().startswith(("proton", "steam linux runtime", "steamworks")):
                 return None
         return folder, 0
@@ -165,6 +195,9 @@ class AppTracker:
     def _find_game(self) -> "dict | None":
         steam_id = osb.steam_running_appid()
         steam_name = self._steam_maps()["by_id"].get(steam_id) if steam_id else None
+        if steam_id in NOT_GAME_STEAM_IDS or self._ignored(steam_name):
+            # z. B. Wallpaper Engine über Steam gestartet: kein Spiel, und echte Spiele nicht ausfiltern
+            steam_id, steam_name = 0, None
         found = None
         attrs = ["pid", "name", "exe", "create_time"] + ([] if osb.IS_WINDOWS else ["cmdline"])
         for p in psutil.process_iter(attrs):
