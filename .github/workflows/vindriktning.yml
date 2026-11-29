@@ -1,0 +1,83 @@
+name: IKEA VINDRIKTNING (Pico W / Pico 2 W)
+
+# Jeder Push auf main, der vindriktning/ ändert, erzeugt ein Release „vindriktning-v1.0.N“ mit
+#   vindriktning-pico-w.uf2    Raspberry Pi Pico W (RP2040)
+#   vindriktning-pico2-w.uf2   Raspberry Pi Pico 2 W (RP2350)
+# Zum Flashen BOOTSEL halten, Pico per USB anstecken, .uf2 auf das Laufwerk ziehen.
+on:
+  push:
+    branches: [main]
+    paths: ["vindriktning/**", ".github/workflows/vindriktning.yml"]
+  pull_request:
+    paths: ["vindriktning/**", ".github/workflows/vindriktning.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: vindriktning-release
+  cancel-in-progress: false
+
+env:
+  ESPHOME_VERSION: "2026.11.1"
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - uses: actions/cache@v4
+        with:
+          path: ~/.platformio
+          key: esphome-rp2-${{ runner.os }}-${{ env.ESPHOME_VERSION }}
+
+      - name: ESPHome installieren
+        run: pip install "esphome==${ESPHOME_VERSION}"
+
+      - name: Version festlegen
+        id: version
+        run: echo "version=1.0.${{ github.run_number }}" >> "$GITHUB_OUTPUT"
+
+      - name: Firmware bauen
+        working-directory: vindriktning
+        env:
+          FW_VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          test ! -f secrets.yaml
+          # Projektversion in die Firmware schreiben (erscheint in ESPHome und HA)
+          sed -i "s/^    version: \"1.0\"$/    version: \"${FW_VERSION}\"/" vindriktning.yaml
+          grep -q "version: \"${FW_VERSION}\"" vindriktning.yaml
+          mkdir -p ../out
+          for board in pico_w:pico-w pico2_w:pico2-w; do
+            cfg="${board%%:*}"; asset="${board##*:}"
+            esphome compile "${cfg}.yaml"
+            b=.esphome/build/vindriktning/.pioenvs/vindriktning
+            grep -qa "VINDRIKTNING Einrichtung" "$b/firmware.bin"
+            grep -qa "${FW_VERSION}" "$b/firmware.bin"
+            cp "$b/firmware.uf2" "../out/vindriktning-${asset}.uf2"
+          done
+          ls -l ../out
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: vindriktning
+          path: out/*.uf2
+
+      - name: Release erstellen
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          v="${{ steps.version.outputs.version }}"
+          gh release create "vindriktning-v$v" out/vindriktning-pico-w.uf2 out/vindriktning-pico2-w.uf2 \
+            --repo "${{ github.repository }}" \
+            --target "${{ github.sha }}" \
+            --title "IKEA VINDRIKTNING $v (Pico W / Pico 2 W)" \
+            --notes "ESPHome-Firmware $v für den IKEA VINDRIKTNING mit Raspberry Pi Pico W (vindriktning-pico-w.uf2) oder Pico 2 W (vindriktning-pico2-w.uf2). BOOTSEL halten, anstecken, Datei auf das Laufwerk RPI-RP2 bzw. RP2350 ziehen. Danach WLAN über den Hotspot „VINDRIKTNING Einrichtung“ einrichten. Anleitung: vindriktning/README.md" \
+            --latest=false

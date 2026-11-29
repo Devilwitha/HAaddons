@@ -264,6 +264,19 @@ ESP32-CAM-Firmware (PlatformIO, Arduino-Core 2.x über espressif32@6.9.0) für W
   `FW_VERSION` über `PLATFORMIO_BUILD_FLAGS`, prüft per `grep`, dass sie in der Firmware steckt, und legt
   zusätzlich `bollisoft-cam-komplett.bin` (merge_bin, Adresse 0x0) fürs erste Flashen ab.
 
+## IKEA VINDRIKTNING (`vindriktning/`)
+ESPHome-Firmware für Pico W (`pico_w.yaml`, `rp2: board: rpipicow`) und Pico 2 W (`pico2_w.yaml`, `rpipico2w`),
+gemeinsamer Teil in `vindriktning.yaml`. Nachbau von DzurisHome/ESPHome-IKEA-VINDRIKTNING (MIT, Hinweis in
+`LICENSE-DzurisHome` muss bleiben). Pins über `substitutions` `rx_pin` (REST, GP5) und `fan_pin` (FAN-, GP4).
+- Die Board-Dateien sind gleichzeitig fertige Firmware (nur Hotspot, `captive_portal`, `improv_serial`, API ohne
+  Schlüssel) und Paket für „Adopt“ (`dashboard_import` → `github://Devilwitha/HAaddons/vindriktning/<datei>@main`):
+  dort keine `!secret` verwenden. Änderungen an beiden Board-Dateien gleich halten (`diff`).
+- Workflow `vindriktning.yml`: ESPHome-Version gepinnt (`ESPHOME_VERSION`), setzt `project.version` auf `1.0.N`
+  (sed auf `    version: "1.0"` – Zeile nicht ändern), Release `vindriktning-v1.0.N` mit `vindriktning-pico-w.uf2` und
+  `vindriktning-pico2-w.uf2`. Beide Boards bauen ins selbe Verzeichnis `.esphome/build/vindriktning`.
+- Kein BLE/Bluetooth-Proxy (ESPHome unterstützt das auf RP2 nicht), Status-LED = Pin 64 (am WLAN-Chip).
+- Lokal testen: `pip install esphome==<ESPHOME_VERSION>` → `esphome config|compile vindriktning/pico_w.yaml`.
+
 ## PC Agent (`pc_agent/`)
 Windows/Linux-Programm (tkinter + pystray, MQTT-Discovery, Topics `ha_pc_agent/<node>/…`), kein Add-on.
 `agent.py` (Agent, GUI, Discovery), `osbackend.py` (alles Plattformabhängige), `apptracker.py`, `updater.py`.

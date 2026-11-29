@@ -1,0 +1,126 @@
+# IKEA VINDRIKTNING mit Raspberry Pi Pico W / Pico 2 W – gemeinsamer Teil, von BolliSoft
+# Nachbau von https://github.com/DzurisHome/ESPHome-IKEA-VINDRIKTNING (MIT, Dzuriš Home) für den RP2040/RP2350.
+# Wird von pico_w.yaml bzw. pico2_w.yaml eingebunden; die Pins kommen aus deren substitutions.
+
+esphome:
+  name: ${name}
+  friendly_name: ${friendly_name}
+  name_add_mac_suffix: ${mac_suffix}
+  comment: "IKEA VINDRIKTNING von BolliSoft"
+  project:
+    name: "bollisoft.vindriktning"
+    version: "1.0"
+
+logger:
+  level: INFO
+
+safe_mode:
+  boot_is_good_after: 1min
+  reboot_timeout: 5min
+
+mdns:
+
+time:
+  - platform: sntp
+    id: sntp_time
+    timezone: Europe/Berlin
+    servers:
+      - 0.de.pool.ntp.org
+      - 1.de.pool.ntp.org
+      - pool.ntp.org
+
+web_server:
+  port: 80
+  version: 3
+  include_internal: false
+
+# Status-LED des Pico W / Pico 2 W (hängt am WLAN-Chip, in ESPHome Pin 64)
+status_led:
+  pin: 64
+
+# Messdaten des Sensors PM1006: am REST-Pad der IKEA-Platine (9600 Baud, nur mitlesen)
+uart:
+  id: pm_uart
+  rx_pin: ${rx_pin}
+  baud_rate: 9600
+
+binary_sensor:
+  # Lüfter: FAN-Pad der IKEA-Platine, LOW = Lüfter läuft
+  - platform: gpio
+    id: fan
+    name: "Lüfter"
+    icon: mdi:fan
+    entity_category: diagnostic
+    pin:
+      number: ${fan_pin}
+      inverted: true
+
+sensor:
+  - platform: pm1006
+    uart_id: pm_uart
+    pm_2_5:
+      id: pm2_5
+      name: "Feinstaub PM2.5"
+      filters:
+        - sliding_window_moving_average:
+            window_size: 10
+            send_every: 10
+            send_first_at: 1
+      on_value:
+        then:
+          - lambda: |-
+              if (std::isnan(x)) return;
+              // Farbe wie die LED des VINDRIKTNING
+              std::string farbe = x <= 35.0f ? "Grün" : (x <= 85.0f ? "Orange" : "Rot");
+              // Einstufung nach dem US-AQI für PM2.5
+              std::string stufe;
+              if (x <= 12.0f) stufe = "Ausgezeichnet";
+              else if (x <= 35.0f) stufe = "Gut";
+              else if (x <= 55.0f) stufe = "Mäßig";
+              else if (x <= 150.0f) stufe = "Ungesund für empfindliche Gruppen";
+              else if (x <= 250.0f) stufe = "Ungesund";
+              else if (x <= 350.0f) stufe = "Sehr ungesund";
+              else stufe = "Gefährlich";
+              if (!id(color).has_state() || id(color).state != farbe) id(color).publish_state(farbe);
+              if (!id(air_quality).has_state() || id(air_quality).state != stufe) id(air_quality).publish_state(stufe);
+
+  - platform: internal_temperature
+    name: "Temperatur Pico"
+    update_interval: 5min
+    entity_category: diagnostic
+
+  - platform: wifi_signal
+    name: "WLAN-Signal"
+    update_interval: 1min
+    entity_category: diagnostic
+
+  - platform: uptime
+    type: timestamp
+    name: "Gestartet"
+    entity_category: diagnostic
+
+text_sensor:
+  - platform: template
+    id: air_quality
+    name: "Luftqualität"
+    icon: mdi:emoticon-outline
+
+  - platform: template
+    id: color
+    name: "Farbe"
+    icon: mdi:led-strip
+    entity_category: diagnostic
+
+  - platform: wifi_info
+    ip_address:
+      name: "IP-Adresse"
+      entity_category: diagnostic
+
+button:
+  - platform: restart
+    name: "Neu starten"
+    entity_category: diagnostic
+
+  - platform: safe_mode
+    name: "Neu starten (abgesicherter Modus)"
+    entity_category: diagnostic

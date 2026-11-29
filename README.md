@@ -63,6 +63,10 @@ Datei-Upload (Firmware) und Downloads. Details: [DOCS.md](bollisoft_browser/DOCS
 Macht aus einer ESP32-CAM eine WLAN-Kamera für Vorrat und WerWarDas: Foto mit dimmbarer LED, Livestream,
 Einrichtung über einen eigenen Hotspot und automatische Updates von GitHub. Details: [README](esp32cam/README.md)
 
+### [IKEA VINDRIKTNING](vindriktning/) (ESPHome-Firmware für Pico W / Pico 2 W)
+Ein Raspberry Pi Pico W oder Pico 2 W im Feinstaubsensor IKEA VINDRIKTNING schickt PM2.5, Luftqualität und
+Lüfterstatus an Home Assistant. Fertige `.uf2` zum Draufziehen, WLAN über Hotspot. Details: [README](vindriktning/README.md)
+
 ## Installation
 Einstellungen → Add-ons → Add-on Store → ⋮ → Repositories →
 `https://github.com/Devilwitha/HAaddons` hinzufügen.

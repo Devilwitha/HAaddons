@@ -1,0 +1,35 @@
+# IKEA VINDRIKTNING mit Raspberry Pi Pico 2 W (RP2350), von BolliSoft
+# Fertige Firmware: Release „vindriktning-v…“ → vindriktning-pico2-w.uf2 (WLAN über Hotspot oder USB einrichten).
+# In ESPHome übernehmen („Adopt“) oder diese Datei samt vindriktning.yaml selbst kompilieren.
+
+substitutions:
+  name: vindriktning
+  friendly_name: "VINDRIKTNING"
+  mac_suffix: "true"
+  rx_pin: GPIO5           # REST-Pad der IKEA-Platine (Daten des Feinstaubsensors)
+  fan_pin: GPIO4          # FAN-Pad der IKEA-Platine
+
+rp2:
+  board: rpipico2w
+
+packages:
+  vindriktning: !include vindriktning.yaml
+
+dashboard_import:
+  package_import_url: github://Devilwitha/HAaddons/vindriktning/pico2_w.yaml@main
+  import_full_config: false
+
+wifi:
+  ap:
+    ssid: "VINDRIKTNING Einrichtung"
+  reboot_timeout: 15min
+  power_save_mode: none
+
+captive_portal:
+
+improv_serial:
+
+api:
+
+ota:
+  - platform: esphome
