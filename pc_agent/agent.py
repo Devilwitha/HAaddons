@@ -37,6 +37,7 @@ from PIL import Image, ImageDraw
 
 import apptracker
 import osbackend as osb
+import single_instance
 import updater
 from version import __version__ as APP_VERSION
 
@@ -198,6 +199,7 @@ def read_sensors() -> dict:
         "active_window": osb.active_window_title() or "—",
         "uptime": round((time.time() - psutil.boot_time()) / 3600, 1),
         "last_boot": dt.datetime.fromtimestamp(psutil.boot_time()).astimezone().isoformat(timespec="seconds"),
+        "version": APP_VERSION,
     }
     try:
         du = psutil.disk_usage(osb.system_drive())
@@ -301,6 +303,12 @@ class Agent:
             if dclass:
                 e["device_class"] = dclass
             entities.append(("sensor", obj, e))
+
+        # Installierte Version (steht auch auf der Geräteseite als Firmware/sw_version)
+        ver = base_entity("version", "Agent-Version")
+        ver.update({"state_topic": f"{self.base}/sensor/version", "icon": "mdi:tag-outline",
+                    "entity_category": "diagnostic"})
+        entities.append(("sensor", "version", ver))
 
         # Programme & Spiele – abgeschaltete bzw. hier nicht mögliche Entitäten entfernen
         for comp, obj, name, unit, icon, dclass, sclass, need in TRACKER_ENTITIES:
@@ -974,18 +982,21 @@ def run_gui(manager: Manager):
         row=row + 1, column=0, columnspan=3, sticky="w", pady=(10, 0))
 
     def refresh_status():
-        conn_var.set(f"Status: {manager.status}")
+        conn_var.set(f"Status: {manager.status}    ·    Version {APP_VERSION}")
         root.after(2000, refresh_status)
     refresh_status()
 
+    def show_window(icon=None, item=None):
+        root.after(0, lambda: (root.deiconify(), root.lift(), root.focus_force()))
+
+    # Ein zweiter Start holt dieses Fenster nach vorn, statt eine zweite Instanz zu öffnen
+    single_instance.serve(show_window)
+
     # --- Tray (optional; auf manchen Linux-Desktops nicht verfügbar) ---
     tray = None
+    hinted = {"done": False}
     try:
         import pystray
-        hinted = {"done": False}
-
-        def show_window(icon=None, item=None):
-            root.after(0, lambda: (root.deiconify(), root.lift(), root.focus_force()))
 
         def toggle_pause(icon, item):
             manager.set_paused(not manager.paused)
@@ -998,7 +1009,8 @@ def run_gui(manager: Manager):
                 pass
             root.after(0, root.destroy)
 
-        tray = pystray.Icon(APP_NAME, tray_image(), APP_NAME, menu=pystray.Menu(
+        tray = pystray.Icon(APP_NAME, tray_image(), f"{APP_NAME} {APP_VERSION}", menu=pystray.Menu(
+            pystray.MenuItem(f"{APP_NAME} {APP_VERSION}", None, enabled=False),
             pystray.MenuItem("Einstellungen öffnen", show_window, default=True),
             pystray.MenuItem(lambda i: "Screenshots: pausiert" if manager.paused else "Screenshots: aktiv",
                              toggle_pause),
@@ -1113,25 +1125,45 @@ def setup_crash_logging():
     threading.excepthook = thread_hook
 
 
-def show_error(text: str):
-    """Fehlermeldung auch ohne Tk anzeigen (Windows: MessageBox)."""
-    log.error(text)
+def show_error(text: str, info: bool = False):
+    """Meldung auch ohne Tk anzeigen (Windows: MessageBox)."""
+    (log.info if info else log.error)(text)
     if osb.IS_WINDOWS:
         try:
             import ctypes
-            ctypes.windll.user32.MessageBoxW(None, text, APP_NAME, 0x10)
+            ctypes.windll.user32.MessageBoxW(None, text, APP_NAME, 0x40 if info else 0x10)
         except Exception:
             pass
 
 
+def ensure_single_instance() -> bool:
+    """True, wenn diese Instanz laufen darf. Eine zweite Instanz zeigt das Fenster der ersten und endet.
+    Der Dienst (--service) wartet stattdessen, bis die andere Instanz beendet ist."""
+    wait = 20 if "--wait-lock" in sys.argv else 0          # Neustart nach Update: alte Instanz endet gerade
+    if single_instance.acquire(wait):
+        return True
+    if "--service" in sys.argv:
+        log.info("Eine andere Instanz läuft – der Dienst wartet, bis sie beendet ist.")
+        while not single_instance.acquire(60):
+            pass
+        return True
+    log.info("Läuft bereits – diese zweite Instanz wird beendet.")
+    if not single_instance.notify_running():
+        show_error(f"{APP_NAME} läuft bereits (Symbol im Infobereich).", info=True)
+    return False
+
+
 # --------------------------------------------------------------------------- main
 def main():
+    osb.reset_frozen_env()
     handlers = [logging.handlers.RotatingFileHandler(
         osb.data_dir() / "agent.log", maxBytes=512_000, backupCount=2, encoding="utf-8")]
     if sys.stderr:
         handlers.append(logging.StreamHandler())
     logging.basicConfig(level=logging.INFO, handlers=handlers,
                         format="%(asctime)s %(levelname)s %(message)s", datefmt="%H:%M:%S")
+    if not ensure_single_instance():
+        return
     setup_crash_logging()
     log.info("%s %s startet (%s)", APP_NAME, APP_VERSION, osb.os_model())
     manager = Manager()

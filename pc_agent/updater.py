@@ -34,7 +34,8 @@ ASSET_NAME = "HA PC Agent.exe"
 _UA = {"User-Agent": "HA-PC-Agent-Updater", "Accept": "application/vnd.github+json"}
 APP_DIR = Path(__file__).resolve().parent
 SOURCE_MARKER = ".auto-update"            # von den Installern angelegt: Quelltext-Updates erlaubt
-REQUIRED_FILES = {"agent.py", "osbackend.py", "updater.py", "version.py", "apptracker.py", "requirements.txt"}
+REQUIRED_FILES = {"agent.py", "osbackend.py", "updater.py", "version.py", "apptracker.py", "single_instance.py",
+                  "requirements.txt"}
 MAX_ARCHIVE = 200 * 1024 * 1024
 
 
@@ -103,20 +104,41 @@ def download(url: str) -> Path:
 def _spawn_swapper(new_exe: Path):
     """Batch startet, wartet auf Prozess-Ende, ersetzt die .exe und startet neu."""
     cur = os.path.abspath(sys.executable)
-    pid = os.getpid()
+    pids = [os.getpid()]
+    # onefile: der Starter-Prozess (Elternprozess, gleiche .exe) hält die Datei offen und räumt _MEI… erst danach auf
+    try:
+        import psutil
+        parent = psutil.Process().parent()
+        if parent and os.path.normcase(parent.exe()) == os.path.normcase(cur):
+            pids.append(parent.pid)
+    except Exception:
+        pass
     bat = Path(tempfile.gettempdir()) / "ha-pc-agent-update.bat"
+    clear = "".join(f"set {k}=\r\n" for k in osb._PYI_VARS)
     bat.write_text(
         "@echo off\r\n"
-        f'powershell -NoProfile -Command "try {{ Wait-Process -Id {pid} -Timeout 60 }} catch {{}}"\r\n'
+        "set PYINSTALLER_RESET_ENVIRONMENT=1\r\n" + clear +
+        f'powershell -NoProfile -Command "Wait-Process -Id {",".join(map(str, pids))} -Timeout 60 '
+        '-ErrorAction SilentlyContinue"\r\n'
+        "set n=0\r\n"
+        ":copy\r\n"
+        f'copy /Y "{new_exe}" "{cur}" >nul 2>&1 && goto start\r\n'
+        "set /a n+=1\r\n"
+        "if %n% geq 20 goto start\r\n"
         "ping 127.0.0.1 -n 2 >nul\r\n"
-        f'copy /Y "{new_exe}" "{cur}" >nul\r\n'
-        f'start "" "{cur}"\r\n'
+        "goto copy\r\n"
+        ":start\r\n"
+        f'start "" "{cur}" --wait-lock\r\n'
         f'del "{new_exe}" >nul 2>&1\r\n'
         '(goto) 2>nul & del "%~f0"\r\n',
         encoding="utf-8",
     )
+    env = dict(os.environ)
+    for k in osb._PYI_VARS:
+        env.pop(k, None)
+    env["PYINSTALLER_RESET_ENVIRONMENT"] = "1"
     DETACHED = 0x00000008
-    subprocess.Popen(["cmd", "/c", str(bat)],
+    subprocess.Popen(["cmd", "/c", str(bat)], env=env,
                      creationflags=osb.CREATE_NO_WINDOW | DETACHED,
                      close_fds=True)
 
@@ -204,7 +226,8 @@ def apply_source_update(tag: str) -> bool:
 
 def restart_self():
     """Programm mit denselben Argumenten neu starten (nach einem Quelltext-Update)."""
-    args = [sys.executable, *sys.argv]
+    # --wait-lock: die neue Instanz wartet, bis diese ihre Einzelinstanz-Sperre freigegeben hat
+    args = [sys.executable, *[a for a in sys.argv if a != "--wait-lock"], "--wait-lock"]
     if osb.IS_WINDOWS:
         subprocess.Popen(args, creationflags=0x00000008 | osb.CREATE_NO_WINDOW, close_fds=True)
         os._exit(0)

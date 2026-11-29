@@ -278,6 +278,12 @@ Windows/Linux-Programm (tkinter + pystray, MQTT-Discovery, Topics `ha_pc_agent/<
   `RunningAppID` oder Installationsordner der Launcher), Leerlauf (`GetLastInputInfo`, Gamepad zählt nicht → Spiel im
   Vordergrund zählt immer), Sperre (Eingabe-Desktop ≠ „Default“). Tageswerte in `usage.json` (Datenordner), 31 Tage Verlauf.
   Entitäten in `TRACKER_ENTITIES`; nicht unterstützte/abgeschaltete bekommen eine leere Discovery-Nachricht.
+- PyInstaller onefile: Unterprozesse erben `_PYI_*`-Variablen; startet das Update-Batch damit die neue .exe, sucht
+  sie den gelöschten `_MEI…`-Ordner („Failed to load Python DLL“). `osb.reset_frozen_env()` zu Beginn von `main()`
+  entfernt sie und setzt `PYINSTALLER_RESET_ENVIRONMENT=1`; das Batch leert sie zusätzlich und wartet auch auf den
+  Starter-Elternprozess. Ende-zu-Ende testen: lokal mit niedrigerer `version.py` bauen und gegen das Release laufen lassen.
+- `single_instance.py`: Mutex `Global\HA-PC-Agent-Einzelinstanz` bzw. `flock` auf `agent.lock`; zweiter Start schickt
+  „show“ an 127.0.0.1:<instance.port> und endet; `--service` wartet; Neustart nach Update mit `--wait-lock` (20 s).
 - `setup_crash_logging()`: `faulthandler` → `crash.log` (die .exe hat keine Konsole), `sys.excepthook`/`threading.excepthook`
   → `agent.log`; startet das Fenster nicht, `show_error` (MessageBoxW). Tray-Menü „Protokolle öffnen“.
 - Lokal testen ohne Broker: `Agent(cfg)` mit Ersatz-`client` (publish/subscribe merken), `tracker.tick()` aufrufen;

@@ -33,7 +33,14 @@ in den Einstellungen eingetragene Home Assistant gesendet, sonst nirgendwohin.
 - **Doppelklick auf die .exe** öffnet das **Einstellungsfenster**.
 - **Fenster schließen** beendet das Programm **nicht** – es läuft im Infobereich
   (unten rechts neben der Uhr) weiter.
-- **Rechtsklick aufs Tray-Symbol:** Einstellungen öffnen, Screenshots pausieren, Beenden.
+- **Rechtsklick aufs Tray-Symbol:** Einstellungen öffnen, Screenshots pausieren, Protokolle öffnen,
+  Beenden.
+- **Installierte Version:** im Fenstertitel, unten im Fenster neben dem Status, im Tray-Menü und
+  -Tooltip sowie in HA (Gerät → „Firmware“ und Diagnose-Sensor „Agent-Version“).
+- **Nur eine Instanz:** Ein zweiter Start (z. B. Doppelklick, obwohl der Agent schon im Infobereich
+  läuft) öffnet nur das Fenster der laufenden Instanz und beendet sich – zwei Instanzen würden sich
+  beim MQTT-Broker gegenseitig hinauswerfen. Der Linux-Dienst (`--service`) wartet, bis eine von Hand
+  gestartete Instanz beendet ist, und übernimmt dann.
 - Im Fenster: MQTT-Zugang, Gerätename, Screenshot-Takt/Größe, Sensoren-Takt,
   Abschaltbefehle erlauben, **„Automatisch mit Windows starten“**, sowie
   **„Verbindung testen“** und **„Speichern & Anwenden“**.
@@ -98,7 +105,12 @@ powershell -ExecutionPolicy Bypass -File build.ps1 -Release
 > Hinweis: Versionen bis 1.3.1 haben das Update nicht gefunden (GitHub benennt die Datei
 > beim Hochladen in `HA.PC.Agent.exe` um) bzw. konnten Quelltext-Installationen nicht
 > aktualisieren. Diese **einmalig** von Hand ersetzen (neue .exe laden bzw. Installer erneut
-> ausführen); ab 1.4.0 aktualisiert sich der Agent selbst (aktuell 1.4.3).
+> ausführen); ab 1.4.0 aktualisiert sich der Agent selbst.
+>
+> 1.4.0 und 1.4.3 tauschen die .exe zwar aus, die neue startet danach aber mit der Meldung
+> „Failed to load Python DLL … python312.dll“ (sie erbte interne Variablen der alten .exe). Ab 1.4.4
+> behoben. Wer die Meldung sieht: wegklicken und den Agent einmal von Hand starten – oder 1.4.4
+> direkt vom Release laden.
 
 ## Variante B – aus dem Quelltext starten (Windows)
 1. `powershell -ExecutionPolicy Bypass -File install.ps1`

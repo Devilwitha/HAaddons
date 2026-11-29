@@ -53,6 +53,23 @@ def is_frozen() -> bool:
     return bool(getattr(sys, "frozen", False))
 
 
+# Interne Variablen des PyInstaller-Starters (onefile). Erbt ein neu gestarteter Prozess sie – etwa die neue .exe,
+# die das Update-Batch startet –, hält er sich für einen Teil dieses Programms und sucht dessen entpackten Ordner
+# _MEIxxxx, der beim Beenden gelöscht wird: „Failed to load Python DLL … python312.dll“.
+_PYI_VARS = ("_PYI_ARCHIVE_FILE", "_PYI_APPLICATION_HOME_DIR", "_PYI_PARENT_PROCESS_LEVEL", "_PYI_SPLASH_IPC",
+             "_PYI_LINUX_PROCESS_NAME", "_MEIPASS2")
+
+
+def reset_frozen_env():
+    """Vor dem Start von Unterprozessen: PyInstaller-Variablen entfernen, damit jedes gestartete Programm (auch eine
+    neue Version dieser .exe) unabhängig startet. Das laufende Programm braucht sie nach dem Start nicht mehr."""
+    if not is_frozen():
+        return
+    for key in _PYI_VARS:
+        os.environ.pop(key, None)
+    os.environ["PYINSTALLER_RESET_ENVIRONMENT"] = "1"
+
+
 # --------------------------------------------------------------------------- Linux-Umgebung
 def _is_wayland() -> bool:
     return bool(os.environ.get("WAYLAND_DISPLAY")) or \
