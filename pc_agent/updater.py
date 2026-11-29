@@ -101,9 +101,28 @@ def download(url: str) -> Path:
 
 
 # --------------------------------------------------------------------------- Windows-.exe
-def _spawn_swapper(new_exe: Path):
-    """Batch startet, wartet auf Prozess-Ende, ersetzt die .exe und startet neu."""
+def exe_dir_writable() -> bool:
+    """Darf die .exe ersetzt werden? (z. B. nicht unter „C:\\Programme“ ohne Administratorrechte)"""
+    try:
+        fd, probe = tempfile.mkstemp(prefix=".ha-pc-agent-probe-", dir=os.path.dirname(os.path.abspath(sys.executable)))
+        os.close(fd)
+        os.remove(probe)
+        return True
+    except OSError:
+        return False
+
+
+def _spawn_swapper(new_exe: Path, tag: str = ""):
+    """Batch startet, wartet auf Prozess-Ende, ersetzt die .exe, startet sie neu und prüft nach 15 s, ob sie läuft
+    (sonst zweiter Startversuch). Jeder Schritt landet in update.log im Datenordner."""
     cur = os.path.abspath(sys.executable)
+    proc_name = os.path.splitext(os.path.basename(cur))[0].replace("'", "''")
+    ulog = osb.data_dir() / "update.log"
+    try:
+        if ulog.exists() and ulog.stat().st_size > 64_000:
+            ulog.write_text("", encoding="utf-8")
+    except OSError:
+        pass
     pids = [os.getpid()]
     # onefile: der Starter-Prozess (Elternprozess, gleiche .exe) hält die Datei offen und räumt _MEI… erst danach auf
     try:
@@ -115,24 +134,45 @@ def _spawn_swapper(new_exe: Path):
         pass
     bat = Path(tempfile.gettempdir()) / "ha-pc-agent-update.bat"
     clear = "".join(f"set {k}=\r\n" for k in osb._PYI_VARS)
-    bat.write_text(
+    log_line = f'>>"{ulog}" echo %date% %time%'
+    # Keine Klammer-Blöcke: Pfade wie „Program Files (x86)“ würden sie zerbrechen
+    # write_bytes: write_text würde unter Windows aus jedem \r\n ein \r\r\n machen
+    bat.write_bytes((
         "@echo off\r\n"
+        "chcp 65001 >nul\r\n"
         "set PYINSTALLER_RESET_ENVIRONMENT=1\r\n" + clear +
-        f'powershell -NoProfile -Command "Wait-Process -Id {",".join(map(str, pids))} -Timeout 60 '
+        f"{log_line} Update {tag}: warte auf Ende von PID {' '.join(map(str, pids))}\r\n"
+        f'powershell -NoProfile -NonInteractive -Command "Wait-Process -Id {",".join(map(str, pids))} -Timeout 60 '
         '-ErrorAction SilentlyContinue"\r\n'
         "set n=0\r\n"
         ":copy\r\n"
-        f'copy /Y "{new_exe}" "{cur}" >nul 2>&1 && goto start\r\n'
+        f'copy /Y "{new_exe}" "{cur}" >nul 2>&1\r\n'
+        "if not errorlevel 1 goto copied\r\n"
         "set /a n+=1\r\n"
-        "if %n% geq 20 goto start\r\n"
+        "if %n% geq 20 goto copyfail\r\n"
         "ping 127.0.0.1 -n 2 >nul\r\n"
         "goto copy\r\n"
+        ":copyfail\r\n"
+        f"{log_line} Kopieren fehlgeschlagen - starte die bisherige Version\r\n"
+        "goto start\r\n"
+        ":copied\r\n"
+        f"{log_line} neue Version kopiert\r\n"
         ":start\r\n"
         f'start "" "{cur}" --wait-lock\r\n'
+        f"{log_line} gestartet\r\n"
+        "ping 127.0.0.1 -n 16 >nul\r\n"
+        f"powershell -NoProfile -NonInteractive -Command \"if (Get-Process -Name '{proc_name}' -ErrorAction SilentlyContinue) "
+        "{ exit 0 } else { exit 1 }\"\r\n"
+        "if not errorlevel 1 goto running\r\n"
+        f"{log_line} laeuft nicht - zweiter Startversuch\r\n"
+        f'start "" "{cur}" --wait-lock\r\n'
+        "goto done\r\n"
+        ":running\r\n"
+        f"{log_line} laeuft\r\n"
+        ":done\r\n"
         f'del "{new_exe}" >nul 2>&1\r\n'
-        '(goto) 2>nul & del "%~f0"\r\n',
-        encoding="utf-8",
-    )
+        '(goto) 2>nul & del "%~f0"\r\n'
+    ).encode("utf-8"))
     env = dict(os.environ)
     for k in osb._PYI_VARS:
         env.pop(k, None)
@@ -257,6 +297,11 @@ def maybe_update(current: str, apply: bool = True,
     if osb.is_frozen() and osb.IS_WINDOWS:
         if not url:
             return tag                                # .exe wird evtl. noch gebaut
+        if not exe_dir_writable():
+            log.warning("Update %s: kein Schreibrecht im Ordner der .exe (%s) – bitte die .exe in einen eigenen "
+                        "Ordner legen, z. B. unter Dokumente, oder das Update von Hand installieren.",
+                        tag, os.path.dirname(sys.executable))
+            return tag
         try:
             path = download(url)
         except Exception:
@@ -268,7 +313,7 @@ def maybe_update(current: str, apply: bool = True,
                 on_apply()
             except Exception:
                 pass
-        _spawn_swapper(path)
+        _spawn_swapper(path, tag)
         return "applying"
     if not can_update_source():
         return tag

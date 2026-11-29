@@ -1018,6 +1018,13 @@ def run_gui(manager: Manager):
             pystray.MenuItem("Beenden", quit_app),
         ))
         threading.Thread(target=tray.run, daemon=True).start()
+        if "--wait-lock" in sys.argv:                       # Neustart nach einem Update
+            def updated_notice():
+                try:
+                    tray.notify(f"Aktualisiert auf Version {APP_VERSION}.", APP_NAME)
+                except Exception:
+                    pass
+            root.after(4000, updated_notice)
     except Exception:
         log.warning("Kein Infobereich-Symbol verfügbar – Fenster schließen beendet das Programm.")
 

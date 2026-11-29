@@ -282,6 +282,10 @@ Windows/Linux-Programm (tkinter + pystray, MQTT-Discovery, Topics `ha_pc_agent/<
   sie den gelöschten `_MEI…`-Ordner („Failed to load Python DLL“). `osb.reset_frozen_env()` zu Beginn von `main()`
   entfernt sie und setzt `PYINSTALLER_RESET_ENVIRONMENT=1`; das Batch leert sie zusätzlich und wartet auch auf den
   Starter-Elternprozess. Ende-zu-Ende testen: lokal mit niedrigerer `version.py` bauen und gegen das Release laufen lassen.
+- Windows-Audio (pycaw/comtypes) nur über `osb._com_call` (ein Thread im MTA, danach `gc.collect()`): sonst gibt der
+  GC die COM-Zeiger in einem fremden Thread frei → Zugriffsverletzung (crash.log „Garbage-collecting … Release“).
+- Update-Batch: per `write_bytes` schreiben (`write_text` macht `\r\r\n`), keine Klammer-Blöcke (Pfade mit „(x86)“), keine
+  Pipe zu `find` (blieb hängen) – Prüfung per PowerShell `Get-Process`; Protokoll `update.log` im Datenordner.
 - `single_instance.py`: Mutex `Global\HA-PC-Agent-Einzelinstanz` bzw. `flock` auf `agent.lock`; zweiter Start schickt
   „show“ an 127.0.0.1:<instance.port> und endet; `--service` wartet; Neustart nach Update mit `--wait-lock` (20 s).
 - `setup_crash_logging()`: `faulthandler` → `crash.log` (die .exe hat keine Konsole), `sys.excepthook`/`threading.excepthook`

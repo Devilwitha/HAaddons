@@ -82,7 +82,10 @@ Einmalig, danach brauchst du kein Python mehr auf dem Ziel-PC.
 ### Automatische Updates
 Der Agent prüft kurz nach dem Start und dann **jede Stunde**, ob auf GitHub ein neueres
 **Release** liegt, und startet danach kurz neu:
-- **Windows-.exe:** lädt die neue .exe und tauscht sich selbst aus.
+- **Windows-.exe:** lädt die neue .exe, tauscht sich selbst aus und startet sofort wieder
+  (Meldung „Aktualisiert auf Version …“). Läuft sie 15 s später nicht, wird sie ein zweites Mal
+  gestartet. Jeder Schritt steht in `update.log`. Die .exe braucht dafür Schreibrecht in ihrem
+  Ordner – also nicht unter „C:\Programme“ ablegen, sondern z. B. unter Dokumente.
 - **Aus dem Quelltext** (Raspberry Pi, Steam Deck, Linux, Windows mit `install.ps1`): lädt den
   Quelltext zum Release, prüft ihn (Version, alle Dateien vorhanden, Python-Dateien lesbar),
   ersetzt die Programmdateien und installiert bei Bedarf neue Pakete. Einstellungen und venv

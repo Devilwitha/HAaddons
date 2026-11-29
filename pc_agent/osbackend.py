@@ -294,16 +294,35 @@ except Exception:
 
 AUDIO_AVAILABLE = bool(_audio_backend())
 
-_com_local = threading.local()
+# Alle COM-Aufrufe für Windows-Audio laufen in EINEM eigenen Thread (Multithread-Apartment). Früher legte der
+# Sensor-Thread die COM-Objekte an, und Pythons Garbage Collector gab sie irgendwann in einem anderen Thread frei
+# (Update, MQTT …) – Release ohne passendes COM-Apartment endete in einer Zugriffsverletzung (crash.log:
+# „Garbage-collecting … comtypes … Release“). Der Audio-Thread räumt deshalb nach jedem Aufruf selbst auf.
+_com_pool = None
+_com_lock = threading.Lock()
 
 
-def _ensure_com():
-    if not getattr(_com_local, "ready", False):
+def _com_init():
+    try:
+        comtypes.CoInitializeEx(comtypes.COINIT_MULTITHREADED)
+    except Exception:
+        log.debug("CoInitializeEx", exc_info=True)
+
+
+def _com_call(fn):
+    global _com_pool
+    with _com_lock:
+        if _com_pool is None:
+            from concurrent.futures import ThreadPoolExecutor
+            _com_pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix="audio-com", initializer=_com_init)
+
+    def run():
+        import gc
         try:
-            comtypes.CoInitialize()
-        except Exception:
-            pass
-        _com_local.ready = True
+            return fn()
+        finally:
+            gc.collect()        # COM-Zeiger hier freigeben, nicht später im GC eines anderen Threads
+    return _com_pool.submit(run).result(timeout=15)
 
 
 def _win_speaker():
@@ -356,8 +375,7 @@ def _pactl_mute(kind: str) -> bool:
 def get_volume() -> int:
     b = _audio_backend()
     if b == "win":
-        _ensure_com()
-        return int(round(_win_speaker().GetMasterVolumeLevelScalar() * 100))
+        return _com_call(lambda: int(round(_win_speaker().GetMasterVolumeLevelScalar() * 100)))
     if b == "wpctl":
         return _wpctl_vol(_SINK)[0]
     if b == "pactl":
@@ -369,8 +387,7 @@ def set_volume(pct: int):
     pct = max(0, min(100, int(pct)))
     b = _audio_backend()
     if b == "win":
-        _ensure_com()
-        _win_speaker().SetMasterVolumeLevelScalar(pct / 100.0, None)
+        _com_call(lambda: _win_speaker().SetMasterVolumeLevelScalar(pct / 100.0, None))
     elif b == "wpctl":
         _run(["wpctl", "set-volume", "-l", "1.0", _SINK, f"{pct}%"])
     elif b == "pactl":
@@ -380,8 +397,7 @@ def set_volume(pct: int):
 def get_mute() -> bool:
     b = _audio_backend()
     if b == "win":
-        _ensure_com()
-        return bool(_win_speaker().GetMute())
+        return _com_call(lambda: bool(_win_speaker().GetMute()))
     if b == "wpctl":
         return _wpctl_vol(_SINK)[1]
     if b == "pactl":
@@ -392,8 +408,7 @@ def get_mute() -> bool:
 def set_mute(on: bool):
     b = _audio_backend()
     if b == "win":
-        _ensure_com()
-        _win_speaker().SetMute(1 if on else 0, None)
+        _com_call(lambda: _win_speaker().SetMute(1 if on else 0, None))
     elif b == "wpctl":
         _run(["wpctl", "set-mute", _SINK, "1" if on else "0"])
     elif b == "pactl":
@@ -403,8 +418,7 @@ def set_mute(on: bool):
 def get_mic_mute() -> bool:
     b = _audio_backend()
     if b == "win":
-        _ensure_com()
-        return bool(_win_mic().GetMute())
+        return _com_call(lambda: bool(_win_mic().GetMute()))
     if b == "wpctl":
         return _wpctl_vol(_SOURCE)[1]
     if b == "pactl":
@@ -415,8 +429,7 @@ def get_mic_mute() -> bool:
 def set_mic_mute(on: bool):
     b = _audio_backend()
     if b == "win":
-        _ensure_com()
-        _win_mic().SetMute(1 if on else 0, None)
+        _com_call(lambda: _win_mic().SetMute(1 if on else 0, None))
     elif b == "wpctl":
         _run(["wpctl", "set-mute", _SOURCE, "1" if on else "0"])
     elif b == "pactl":
