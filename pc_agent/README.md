@@ -98,7 +98,7 @@ powershell -ExecutionPolicy Bypass -File build.ps1 -Release
 > Hinweis: Versionen bis 1.3.1 haben das Update nicht gefunden (GitHub benennt die Datei
 > beim Hochladen in `HA.PC.Agent.exe` um) bzw. konnten Quelltext-Installationen nicht
 > aktualisieren. Diese **einmalig** von Hand ersetzen (neue .exe laden bzw. Installer erneut
-> ausführen); ab 1.4.0 aktualisiert sich der Agent selbst.
+> ausführen); ab 1.4.0 aktualisiert sich der Agent selbst (aktuell 1.4.3).
 
 ## Variante B – aus dem Quelltext starten (Windows)
 1. `powershell -ExecutionPolicy Bypass -File install.ps1`
@@ -155,7 +155,16 @@ In Home Assistant erscheint das Gerät automatisch unter
 - Windows: `%APPDATA%\HA-PC-Agent\config.json`
 - Linux: `~/.config/ha-pc-agent/config.json`
 
-Dort liegt auch `agent.log`. Die Werte änderst du am besten im Fenster, nicht von Hand.
+Dort liegen auch `agent.log` und `crash.log` (Tray-Menü → „Protokolle öffnen“). Die Werte
+änderst du am besten im Fenster, nicht von Hand.
+
+## Wenn der Agent abstürzt
+- `crash.log` enthält bei einem harten Absturz die Stelle im Programm (alle Threads), `agent.log`
+  alle sonstigen Fehler. Beide Dateien bitte bei einer Fehlermeldung mitschicken.
+- Kann das Fenster nicht starten, erscheint eine Meldung; der Agent läuft dann ohne Fenster weiter.
+- Macht die Programm-Erfassung Probleme, startet der Agent ohne sie (Eintrag in `agent.log`);
+  abschalten im Fenster unter „Programme & Spielzeit“ oder in der `config.json` mit
+  `"app_tracking": {"enabled": false}`.
 
 ## Sicherheit
 - Der Agent kann deinen PC herunterfahren/neustarten und überträgt Bildschirmfotos

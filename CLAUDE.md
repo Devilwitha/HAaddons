@@ -278,6 +278,8 @@ Windows/Linux-Programm (tkinter + pystray, MQTT-Discovery, Topics `ha_pc_agent/<
   `RunningAppID` oder Installationsordner der Launcher), Leerlauf (`GetLastInputInfo`, Gamepad zählt nicht → Spiel im
   Vordergrund zählt immer), Sperre (Eingabe-Desktop ≠ „Default“). Tageswerte in `usage.json` (Datenordner), 31 Tage Verlauf.
   Entitäten in `TRACKER_ENTITIES`; nicht unterstützte/abgeschaltete bekommen eine leere Discovery-Nachricht.
+- `setup_crash_logging()`: `faulthandler` → `crash.log` (die .exe hat keine Konsole), `sys.excepthook`/`threading.excepthook`
+  → `agent.log`; startet das Fenster nicht, `show_error` (MessageBoxW). Tray-Menü „Protokolle öffnen“.
 - Lokal testen ohne Broker: `Agent(cfg)` mit Ersatz-`client` (publish/subscribe merken), `tracker.tick()` aufrufen;
   `osb.foreground_pid`/`idle_seconds`/`screen_locked` ersetzen (eine getrennte RDP-Sitzung gilt als gesperrt).
 

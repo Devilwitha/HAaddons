@@ -18,6 +18,7 @@ Dritte gesendet.
 from __future__ import annotations
 
 import datetime as dt
+import faulthandler
 import io
 import json
 import logging
@@ -243,9 +244,13 @@ class Agent:
         self._audio = cfg.get("media_controls", True) and osb.AUDIO_AVAILABLE
         self._has_temp = osb.read_temperature() is not None
         tr = cfg.get("app_tracking") or {}
-        self.tracker = (apptracker.AppTracker(osb.data_dir(), tr.get("idle_minutes", 10),
-                                              on_change=self._publish_tracker)
-                        if tr.get("enabled", True) else None)
+        self.tracker = None
+        if tr.get("enabled", True):
+            try:
+                self.tracker = apptracker.AppTracker(osb.data_dir(), tr.get("idle_minutes", 10),
+                                                     on_change=self._publish_tracker)
+            except Exception:
+                log.exception("Programm-Erfassung nicht verfügbar – Agent läuft ohne sie")
 
         m = cfg.get("mqtt", {})
         self.client = mqtt.Client(mqtt.CallbackAPIVersion.VERSION2, client_id=self.node_id)
@@ -619,7 +624,8 @@ def run_gui(manager: Manager):
     manager.restart()
 
     root = tk.Tk()
-    root.title(APP_NAME)
+    root.report_callback_exception = lambda *exc: log.error("Fehler im Fenster", exc_info=exc)
+    root.title(f"{APP_NAME} {APP_VERSION}")
     root.minsize(440, 740)
     try:
         root.iconbitmap(str(resource_path("icon.ico")))
@@ -996,6 +1002,7 @@ def run_gui(manager: Manager):
             pystray.MenuItem("Einstellungen öffnen", show_window, default=True),
             pystray.MenuItem(lambda i: "Screenshots: pausiert" if manager.paused else "Screenshots: aktiv",
                              toggle_pause),
+            pystray.MenuItem("Protokolle öffnen", lambda icon, item: open_data_dir()),
             pystray.MenuItem("Beenden", quit_app),
         ))
         threading.Thread(target=tray.run, daemon=True).start()
@@ -1057,6 +1064,66 @@ def run_headless(manager: Manager):
         manager.stop()
 
 
+# --------------------------------------------------------------------------- Fehler festhalten
+_crash_file = None
+
+
+def open_data_dir():
+    """Ordner mit config.json, agent.log und crash.log öffnen."""
+    d = str(osb.data_dir())
+    try:
+        if osb.IS_WINDOWS:
+            os.startfile(d)  # type: ignore[attr-defined]
+        else:
+            osb._spawn(["xdg-open", d])
+    except Exception:
+        log.exception("Ordner öffnen")
+
+
+def setup_crash_logging():
+    """Abstürze nachvollziehbar machen: die .exe hat keine Konsole, Fehler wären sonst unsichtbar.
+
+    - faulthandler schreibt bei Abstürzen auf C-Ebene (Zugriffsverletzung in ctypes, Tk …) die Python-Stapel aller
+      Threads nach crash.log
+    - unbehandelte Ausnahmen im Hauptprogramm und in Threads landen in agent.log
+    """
+    global _crash_file
+    path = osb.data_dir() / "crash.log"
+    try:
+        if path.exists() and path.stat().st_size > 256_000:
+            path.write_text(path.read_text(encoding="utf-8", errors="replace")[-64_000:], encoding="utf-8")
+        _crash_file = open(path, "a", encoding="utf-8")
+        _crash_file.write(f"=== Start {dt.datetime.now():%Y-%m-%d %H:%M:%S}, Version {APP_VERSION}, "
+                          f"{osb.os_model()}, Python {sys.version.split()[0]} ===\n")
+        _crash_file.flush()
+        faulthandler.enable(_crash_file, all_threads=True)
+    except Exception:
+        log.exception("crash.log nicht beschreibbar")
+
+    def hook(exc_type, exc, tb):
+        log.critical("Unbehandelter Fehler", exc_info=(exc_type, exc, tb))
+
+    def thread_hook(a):
+        if a.exc_type is SystemExit:
+            return
+        name = a.thread.name if a.thread else "?"
+        log.critical("Unbehandelter Fehler im Thread %s", name, exc_info=(a.exc_type, a.exc_value, a.exc_traceback))
+
+    sys.excepthook = hook
+    threading.excepthook = thread_hook
+
+
+def show_error(text: str):
+    """Fehlermeldung auch ohne Tk anzeigen (Windows: MessageBox)."""
+    log.error(text)
+    if osb.IS_WINDOWS:
+        try:
+            import ctypes
+            ctypes.windll.user32.MessageBoxW(None, text, APP_NAME, 0x10)
+        except Exception:
+            pass
+
+
 # --------------------------------------------------------------------------- main
 def main():
     handlers = [logging.handlers.RotatingFileHandler(
@@ -1065,6 +1132,8 @@ def main():
         handlers.append(logging.StreamHandler())
     logging.basicConfig(level=logging.INFO, handlers=handlers,
                         format="%(asctime)s %(levelname)s %(message)s", datefmt="%H:%M:%S")
+    setup_crash_logging()
+    log.info("%s %s startet (%s)", APP_NAME, APP_VERSION, osb.os_model())
     manager = Manager()
     threading.Thread(target=_update_loop, args=(manager,), daemon=True).start()
 
@@ -1074,8 +1143,10 @@ def main():
         return
     try:
         run_gui(manager)
-    except Exception:
+    except Exception as e:
         log.exception("GUI konnte nicht starten – laufe ohne Fenster weiter")
+        show_error(f"Das Fenster konnte nicht starten ({type(e).__name__}: {e}).\n\n"
+                   f"Der Agent läuft ohne Fenster weiter. Details in:\n{osb.data_dir() / 'agent.log'}")
         run_headless(manager)
 
 
