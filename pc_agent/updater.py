@@ -35,7 +35,7 @@ _UA = {"User-Agent": "HA-PC-Agent-Updater", "Accept": "application/vnd.github+js
 APP_DIR = Path(__file__).resolve().parent
 SOURCE_MARKER = ".auto-update"            # von den Installern angelegt: Quelltext-Updates erlaubt
 REQUIRED_FILES = {"agent.py", "osbackend.py", "updater.py", "version.py", "apptracker.py", "single_instance.py",
-                  "requirements.txt"}
+                  "gpu.py", "deps.py", "requirements.txt"}
 MAX_ARCHIVE = 200 * 1024 * 1024
 
 

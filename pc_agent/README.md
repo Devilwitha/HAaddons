@@ -12,6 +12,12 @@ in den Einstellungen eingetragene Home Assistant gesendet, sonst nirgendwohin.
   Datenträger (belegt in %, frei in GB), Download/Upload in Mbit/s (Akku nur bei
   Laptops; Temperatur unter Linux immer, unter Windows nur mit Sensorquelle wie
   LibreHardwareMonitor)
+- **Grafikkarte (NVIDIA)** – GPU-Auslastung, GPU-Temperatur, GPU-Speicher (belegt in % und
+  genutzt in GB), GPU-Leistung in W, GPU-Lüfter, GPU-Takt und Speichertakt, dazu
+  „Grafikkarte“ mit Modell, Treiber, Speichergröße und Leistungsgrenze als Attribute.
+  Die Werte kommen aus der NVML-Schnittstelle des NVIDIA-Treibers – es muss nichts
+  installiert werden. Was eine Karte nicht meldet, wird nicht angelegt; bei mehreren
+  Karten bekommen die weiteren eine Nummer („GPU-Temperatur 2“).
 - **Programme & Spielzeit** (abschaltbar):
   - **Aktives Programm** mit **Laufzeit** (seit dem Start des Programms); als Attribute
     Pfad, Startzeit, wie lange es schon im Vordergrund ist und die Zeit heute
@@ -177,6 +183,11 @@ In Home Assistant erscheint das Gerät automatisch unter
 
 Dort liegen auch `agent.log` und `crash.log` (Tray-Menü → „Protokolle öffnen“). Die Werte
 änderst du am besten im Fenster, nicht von Hand.
+
+## Fehlende Pakete
+Die .exe bringt alles mit. Bei einer Installation aus dem Quelltext prüft der Agent beim
+Start, ob alle Pakete aus `requirements.txt` vorhanden sind, und installiert fehlende selbst
+per `pip` (fehlt pip, vorher `ensurepip`). Das steht dann in `agent.log` („Pakete: …“).
 
 ## Wenn der Agent abstürzt
 - `crash.log` enthält bei einem harten Absturz die Stelle im Programm (alle Threads), `agent.log`

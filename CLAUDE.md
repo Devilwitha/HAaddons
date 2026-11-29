@@ -293,6 +293,11 @@ Windows/Linux-Programm (tkinter + pystray, MQTT-Discovery, Topics `ha_pc_agent/<
   Entitäten in `TRACKER_ENTITIES`; nicht unterstützte/abgeschaltete bekommen eine leere Discovery-Nachricht.
   Nicht-Spiele (Wallpaper Engine läuft über Steam und setzt `RunningAppID`!) in `NOT_GAMES`/`NOT_GAME_STEAM_IDS`
   plus `app_tracking.ignore_games`; sonst filtert die fremde AppID echte Spiele aus.
+- `gpu.py`: NVIDIA über NVML per ctypes (nvml.dll aus System32/NVSMI nur mit festem Pfad, Linux libnvidia-ml.so.1),
+  keine pip-Abhängigkeit. Nur gelieferte Werte werden Entitäten, fehlende bekommen leere Discovery (bis 4 Karten).
+  Testen ohne Karte: `ctypes.CDLL` durch eine Python-Klasse ersetzen, die über `byref(x)._obj` Werte setzt.
+- `deps.py` läuft vor allen Fremd-Imports in agent.py: fehlt ein Paket aus `requirements.txt` (Quelltext), dann
+  `pip install -r`; Meldungen in `deps.NOTES` → agent.log. Neue Module in `updater.REQUIRED_FILES` eintragen.
 - PyInstaller onefile: Unterprozesse erben `_PYI_*`-Variablen; startet das Update-Batch damit die neue .exe, sucht
   sie den gelöschten `_MEI…`-Ordner („Failed to load Python DLL“). `osb.reset_frozen_env()` zu Beginn von `main()`
   entfernt sie und setzt `PYINSTALLER_RESET_ENVIRONMENT=1`; das Batch leert sie zusätzlich und wartet auch auf den

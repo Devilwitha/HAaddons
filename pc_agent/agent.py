@@ -5,7 +5,8 @@ Einstellungsfenster, alles abschaltbar. Verbindet sich per MQTT mit dem eigenen
 Home Assistant und legt dort per MQTT-Discovery automatisch ein Gerät an mit:
 
   - Kamera: regelmäßiger Screenshot des Desktops
-  - Sensoren: CPU, RAM, aktives Fenster, Betriebszeit, Datenträger, Netzwerk (Akku nur bei Laptops)
+  - Sensoren: CPU, RAM, aktives Fenster, Betriebszeit, Datenträger, Netzwerk (Akku nur bei Laptops),
+    NVIDIA-Grafikkarte (gpu.py: Auslastung, Temperatur, Speicher, Leistung, Lüfter, Takt)
   - Programme & Spiele: aktives Programm mit Laufzeit, laufende Programme, aktuelles Spiel,
     Bildschirm- und Spielzeit pro Tag, Leerlauf, Sperre (apptracker.py)
   - Schalter/Knöpfe: Herunterfahren, Neustart, Sperren, Energie sparen
@@ -31,11 +32,16 @@ import threading
 import time
 from pathlib import Path
 
-import paho.mqtt.client as mqtt
-import psutil
-from PIL import Image, ImageDraw
+import deps
 
-import apptracker
+deps.ensure()                     # fehlende Pakete nachinstallieren, bevor sie importiert werden
+
+import paho.mqtt.client as mqtt  # noqa: E402
+import psutil  # noqa: E402
+from PIL import Image, ImageDraw  # noqa: E402
+
+import apptracker  # noqa: E402
+import gpu  # noqa: E402
 import osbackend as osb
 import single_instance
 import updater
@@ -220,6 +226,10 @@ def read_sensors() -> dict:
     temp = osb.read_temperature()
     if temp is not None:
         data["temperature"] = temp
+    try:
+        data.update(gpu.values())
+    except Exception:
+        log.debug("GPU-Werte", exc_info=True)
     return data
 
 
@@ -303,6 +313,33 @@ class Agent:
                 e["icon"] = icon
             if dclass:
                 e["device_class"] = dclass
+            entities.append(("sensor", obj, e))
+
+        # Grafikkarte (NVIDIA): nur Werte, die die Karte liefert; übrige Entitäten entfernen
+        try:
+            gpu_present, gpu_missing = gpu.entities()
+        except Exception:
+            log.exception("GPU-Entitäten")
+            gpu_present, gpu_missing = [], []
+        for obj in gpu_missing:
+            self.client.publish(f"{DISCOVERY_PREFIX}/sensor/{self.node_id}/{obj}/config", "", retain=True)
+        for obj, name, unit, icon, dclass in gpu_present:
+            e = base_entity(obj, name)
+            e.update({"state_topic": f"{self.base}/sensor/{obj}", "icon": icon})
+            if obj.startswith("gpu_name"):
+                card = 0 if obj == "gpu_name" else int(obj.rsplit("_", 1)[1]) - 1
+                e["entity_category"] = "diagnostic"
+                e["json_attributes_topic"] = f"{self.base}/attr/{obj}"
+                try:
+                    self.client.publish(e["json_attributes_topic"],
+                                        json.dumps(gpu.nvidia().info(card), ensure_ascii=False), retain=True)
+                except Exception:
+                    log.debug("GPU-Info", exc_info=True)
+            else:
+                e["unit_of_measurement"] = unit
+                e["state_class"] = "measurement"
+                if dclass:
+                    e["device_class"] = dclass
             entities.append(("sensor", obj, e))
 
         # Installierte Version (steht auch auf der Geräteseite als Firmware/sw_version)
@@ -759,7 +796,8 @@ def run_gui(manager: Manager):
                     root.after(0, lambda: (status_var.set(f"Aktuell ({APP_VERSION})."),
                                            messagebox.showinfo(APP_NAME, f"Du hast die neueste Version ({APP_VERSION}).")))
             except Exception as e:
-                root.after(0, lambda: status_var.set(f"Update-Prüfung fehlgeschlagen: {e}"))
+                msg = f"Update-Prüfung fehlgeschlagen: {e}"     # e gibt es nach dem except-Block nicht mehr
+                root.after(0, lambda: status_var.set(msg))
         threading.Thread(target=work, daemon=True).start()
 
     ttk.Button(frm, text="Update suchen", command=on_check_update).grid(
@@ -1181,6 +1219,8 @@ def main():
         return
     setup_crash_logging()
     log.info("%s %s startet (%s)", APP_NAME, APP_VERSION, osb.os_model())
+    for note in deps.NOTES:
+        log.info("Pakete: %s", note)
     manager = Manager()
     threading.Thread(target=_update_loop, args=(manager,), daemon=True).start()
 

@@ -23,6 +23,10 @@ cards:
       - entity: sensor.mein_pc_bildschirmzeit_heute
       - entity: sensor.mein_pc_meistgenutzt_heute
       - entity: sensor.mein_pc_datentrager_belegt
+      - entity: sensor.mein_pc_gpu_auslastung
+      - entity: sensor.mein_pc_gpu_temperatur
+      - entity: sensor.mein_pc_gpu_speicher_belegt
+      - entity: sensor.mein_pc_gpu_leistung
       - entity: switch.mein_pc_screenshots_senden
       - entity: number.mein_pc_lautstarke
       - entity: switch.mein_pc_ton_stumm
