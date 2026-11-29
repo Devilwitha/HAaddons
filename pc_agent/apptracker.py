@@ -92,6 +92,7 @@ class AppTracker:
         self.on_change = on_change                 # Aufruf bei Wechsel von Programm/Spiel/Aktivität
         self.ignore = {k for k in map(_key, tuple(NOT_GAMES) + tuple(ignore_games or ())) if k}
         self.lock = threading.Lock()
+        self._save_lock = threading.Lock()
         self.data = self._load()
         self._drop_ignored()
         self.snapshot: dict = {}
@@ -135,12 +136,23 @@ class AppTracker:
     def save(self):
         with self.lock:
             text = json.dumps(self.data, ensure_ascii=False, indent=1)
-        tmp = self.path.with_suffix(".tmp")
-        try:
-            tmp.write_text(text, encoding="utf-8")
-            os.replace(tmp, self.path)
-        except OSError:
-            log.exception("usage.json schreiben")
+        # Nur ein Thread schreibt (Tracker-Thread und Beenden speichern sonst gleichzeitig über dieselbe
+        # Zwischendatei → WinError 32). Kurz gesperrte Dateien (Virenscanner, Indexdienst) erneut versuchen.
+        with self._save_lock:
+            tmp = self.path.with_suffix(".tmp")
+            for attempt in range(5):
+                try:
+                    tmp.write_text(text, encoding="utf-8")
+                    os.replace(tmp, self.path)
+                    break
+                except PermissionError:
+                    if attempt == 4:
+                        log.warning("usage.json gesperrt – wird beim nächsten Mal gespeichert")
+                    else:
+                        time.sleep(0.2)
+                except OSError:
+                    log.exception("usage.json schreiben")
+                    break
         self._last_save = time.monotonic()
 
     def _roll_day(self):
