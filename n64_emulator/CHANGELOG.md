@@ -1,5 +1,12 @@
 # Änderungen
 
+## 1.0.10
+
+- Sensor „Spiele“ zählt nur noch die Dateinamen, statt alle 15 Sekunden jeden Spielstand und Speicher-Slot
+  anzusehen (bei 800 Spielen 4 statt 150 ms, auf SD-Karte oder Netzlaufwerk deutlich mehr)
+- Die Spieleliste wird außerhalb der Ereignisschleife gelesen: große Bibliotheken bremsen laufende Spiele
+  (Speichern, Sitzung) nicht mehr aus
+
 ## 1.0.9
 
 - Weniger Verzögerung: Controller werden alle 4 statt alle 10 ms abgefragt, und das Bild geht als Low-Latency-Canvas direkt auf den Bildschirm statt erst durch den Compositor des Browsers (wo der Browser das unterstützt, spart bis zu ein Bild)

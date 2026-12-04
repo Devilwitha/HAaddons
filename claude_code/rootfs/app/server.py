@@ -40,6 +40,7 @@ MAX_IMAGES = 10
 IMAGE_ID = re.compile(r"[0-9a-f]{32}")
 ATTACH_NOTE = re.compile(r"\n*\[Angehängte Bilder \(Originale\): [^\]]*\]\s*$")
 VERSION_TAG = f"{os.environ.get('BUILD_VERSION', 'dev')}-{int(time.time())}"
+AUTH_TTL = 60                       # Sekunden, so lange gilt das Ergebnis von `claude auth status`
 
 
 def options() -> dict:
@@ -422,13 +423,25 @@ def read_history(session_id: str) -> list[dict]:
     return out
 
 
+_titles: dict[str, str] = {}         # Sitzung -> Titel (erste Nachricht, ändert sich nicht mehr)
+
+
 def list_sessions() -> list[dict]:
     d = projects_dir()
     if not d.is_dir():
         return []
     res = []
-    for f in sorted(d.glob("*.jsonl"), key=lambda p: p.stat().st_mtime, reverse=True)[:60]:
-        title = None
+    files = []
+    for f in d.glob("*.jsonl"):
+        try:
+            files.append((f.stat().st_mtime, f))
+        except OSError:
+            continue
+    for mtime, f in sorted(files, key=lambda x: x[0], reverse=True)[:60]:
+        title = _titles.get(f.stem)
+        if title:
+            res.append({"id": f.stem, "title": title, "mtime": mtime})
+            continue
         try:
             with f.open(encoding="utf-8", errors="replace") as fh:
                 for line in fh:
@@ -447,7 +460,8 @@ def list_sessions() -> list[dict]:
         except OSError:
             continue
         if title:
-            res.append({"id": f.stem, "title": title, "mtime": f.stat().st_mtime})
+            _titles[f.stem] = title
+            res.append({"id": f.stem, "title": title, "mtime": mtime})
     return res
 
 
@@ -456,15 +470,31 @@ class Login:
     proc: asyncio.subprocess.Process | None = None
 
 
-async def auth_status() -> dict:
-    code, out = await run_cmd(CLAUDE, "auth", "status", "--json", timeout=20)
-    try:
-        return json.loads(out[out.index("{"):])
-    except ValueError:
-        return {"loggedIn": False}
+_auth: dict = {"time": 0.0, "value": None}
+_auth_lock = asyncio.Lock()
+
+
+def forget_auth():
+    _auth["value"] = None
+
+
+async def auth_status(fresh: bool = False) -> dict:
+    """Ergebnis von `claude auth status`, höchstens alle AUTH_TTL Sekunden neu abgefragt (startet sonst
+    bei jeder Statusabfrage der Oberfläche das ganze Programm). Gleichzeitige Abfragen teilen sich einen Aufruf."""
+    async with _auth_lock:
+        if not fresh and _auth["value"] is not None and time.monotonic() - _auth["time"] < AUTH_TTL:
+            return _auth["value"]
+        code, out = await run_cmd(CLAUDE, "auth", "status", "--json", timeout=20)
+        try:
+            value = json.loads(out[out.index("{"):])
+        except ValueError:
+            return {"loggedIn": False}  # Fehler/Zeitüberschreitung nicht merken
+        _auth.update(time=time.monotonic(), value=value)
+        return value
 
 
 async def auth_login(_req):
+    forget_auth()
     if Login.proc and Login.proc.returncode is None:
         Login.proc.kill()
     env = dict(os.environ, BROWSER="true")
@@ -508,7 +538,7 @@ async def auth_code(req):
             # CLI wartet weiter auf einen Code: Prozess offen lassen, erneuter Versuch möglich
             return web.json_response({"error": "Der Code ist ungültig. Bitte den kompletten Code kopieren.",
                                       "retry": True}, status=400)
-    st = await auth_status()
+    st = await auth_status(fresh=True)
     if not st.get("loggedIn"):
         if p.returncode is None:
             p.kill()
@@ -521,6 +551,7 @@ async def auth_logout(_req):
     await reset_runner(None)
     await RemoteControl.stop()
     await run_cmd(CLAUDE, "auth", "logout")
+    forget_auth()
     return web.json_response({"ok": True})
 
 
@@ -665,18 +696,20 @@ async def api_session_image(req):
         raise web.HTTPBadRequest()
     line_no, idx = int(req.match_info["line"]), int(req.match_info["idx"])
     f = projects_dir() / f"{sid}.jsonl"
-    try:
-        block = None
+
+    def load():
         with f.open(encoding="utf-8", errors="replace") as fh:
             for n, line in enumerate(fh):
                 if n == line_no:
                     block = json.loads(line)["message"]["content"][idx]
-                    break
-        if not block:
-            raise web.HTTPNotFound()
-        src = block["source"]
-        data = base64.b64decode(src["data"])
+                    return block["source"], base64.b64decode(block["source"]["data"])
+        return None, None
+
+    try:
+        src, data = await asyncio.to_thread(load)
     except (OSError, ValueError, KeyError, IndexError, TypeError):
+        raise web.HTTPNotFound()
+    if src is None:
         raise web.HTTPNotFound()
     return web.Response(body=data, content_type=src.get("media_type") or "image/jpeg",
                         headers={"Cache-Control": "private, max-age=86400"})
@@ -711,14 +744,14 @@ async def api_auto(req):
 
 
 async def api_sessions(_req):
-    return web.json_response(list_sessions())
+    return web.json_response(await asyncio.to_thread(list_sessions))
 
 
 async def api_session(req):
     sid = req.match_info["sid"]
     if not re.fullmatch(r"[0-9a-f-]{36}", sid):
         raise web.HTTPBadRequest()
-    return web.json_response(read_history(sid))
+    return web.json_response(await asyncio.to_thread(read_history, sid))
 
 
 async def ws_handler(req):
@@ -789,7 +822,7 @@ def main():
     ])
     app.on_startup.append(on_startup)
     log.info("Claude-UI auf Port %s, Arbeitsordner %s", PORT, CWD)
-    web.run_app(app, port=PORT, print=None)
+    web.run_app(app, port=PORT, print=None, access_log=None)  # sonst jede Anfrage im Add-on-Protokoll
 
 
 if __name__ == "__main__":

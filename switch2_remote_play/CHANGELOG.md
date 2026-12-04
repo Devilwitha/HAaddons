@@ -1,5 +1,12 @@
 # Änderungen
 
+## 1.0.32
+
+- Schnellere Installation und Updates: aiohttp und paho-mqtt kommen als fertige Alpine-Pakete, statt auf dem
+  Home-Assistant-Rechner mit Compiler gebaut zu werden (bisher ohne C-Beschleunigung)
+- Aktuelles Basis-Image (Alpine 3.23 statt 3.19, Python 3.12); armv7 nutzt Alpine 3.22, das letzte Basis-Image für
+  32 Bit
+
 ## 1.0.31
 
 - Messwerte-Fenster passt in seine Breite: lange Werte (z. B. Ton-Gerät, Capture-Format) brechen um, statt das

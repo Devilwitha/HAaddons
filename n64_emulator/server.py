@@ -156,6 +156,11 @@ class Library:
                               "shot": self.state_path(name, slot, "png").is_file()})
         return found
 
+    def count(self):
+        """Anzahl der Spiele - nur die Dateinamen, ohne Spielstände anzusehen (für den Sensor alle 15 s)."""
+        with os.scandir(self.root) as entries:
+            return sum(1 for e in entries if valid_name(e.name) and e.is_file())
+
     def listing(self):
         roms = []
         for path in sorted(self.root.iterdir(), key=lambda p: p.name.lower()):
@@ -385,7 +390,7 @@ def update_sensors(hub, stats, library):
             {"rangliste": [{"spiel": g["title"], "starts": g["starts"], "stunden": round(g["seconds"] / 3600, 2),
                             "zuletzt": iso(g.get("last"))} for g in ranking[:10]]})
     try:
-        count = len(library.listing())
+        count = library.count()
     except OSError:
         count = None
     hub.set("library", count)
@@ -417,7 +422,9 @@ def make_app(library, ingress_only=True, stats=None, hub=None):
         return await page("play.html")
 
     async def roms(_request):
-        return no_cache(web.json_response({"roms": library.listing(), "folder": str(library.root),
+        # Liste im Thread: bei vielen Spielen sind das viele Dateizugriffe (Spielstände, Slots)
+        listing = await asyncio.get_running_loop().run_in_executor(None, library.listing)
+        return no_cache(web.json_response({"roms": listing, "folder": str(library.root),
                                            "version": VERSION, "system": SYSTEM_ID,
                                            "rom_max": ROM_MAX}))
 

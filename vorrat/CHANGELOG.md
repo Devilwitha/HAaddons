@@ -1,5 +1,11 @@
 # Änderungen
 
+## 0.1.2
+
+- Mehrere Kameras an einem Ort machen ihre Fotos jetzt gleichzeitig statt nacheinander (schneller und alle Bilder
+  zeigen denselben Moment). Fällt eine Kamera aus, bleibt der Stand des Ortes wie bisher unverändert; die Vorschau
+  der übrigen Kameras wird trotzdem aktualisiert
+
 ## 0.1.1
 
 - ESP32-CAM: Beispiele mit gedimmter LED (`?led=60`) für die neue BolliSoft-Kamera-Firmware (Livestream,

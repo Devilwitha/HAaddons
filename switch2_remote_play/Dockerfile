@@ -5,19 +5,9 @@ FROM ${BUILD_FROM}
 # eigenen ENV-Werte (System, Version) kämen im Programm nicht an.
 ENV S6_KEEP_ENV=1
 
-# aiohttp für den Ingress-Server. Auf armv7 gibt es nicht für jedes Paket ein fertiges
-# musl-Wheel; dann wird ohne C-Erweiterungen gebaut (reines Python, gleiche Funktion).
-ENV AIOHTTP_NO_EXTENSIONS=1 \
-    MULTIDICT_NO_EXTENSIONS=1 \
-    YARL_NO_EXTENSIONS=1 \
-    FROZENLIST_NO_EXTENSIONS=1 \
-    PROPCACHE_NO_EXTENSIONS=1 \
-    PIP_NO_CACHE_DIR=1 \
-    PIP_DISABLE_PIP_VERSION_CHECK=1
-
-RUN apk add --no-cache --virtual .build-deps gcc musl-dev \
-    && pip install "aiohttp==3.12.15" "paho-mqtt==2.1.0" \
-    && apk del .build-deps
+# Fertige Alpine-Pakete: aiohttp mit C-Beschleunigung (WebSocket-Weiterleitung der Einzelbilder und des Tons),
+# kein Compiler und kein pip beim Installieren auf dem HA-Rechner. paho-mqtt 1.x reicht für ha_sensors.py.
+RUN apk add --no-cache python3 py3-aiohttp py3-paho-mqtt
 
 ARG BUILD_VERSION
 ENV SWITCH2_VERSION=${BUILD_VERSION}

@@ -1,5 +1,5 @@
 name: WerWarDas Kamera
-version: "0.3.1"
+version: "0.3.2"
 slug: werwardas
 description: "Aufräum-Wächter: holt das Foto der Kamera, bewertet die Ordnung und meldet sie an Home Assistant (von BolliSoft)"
 url: https://github.com/Devilwitha/HAaddons/tree/main/werwardas-apps

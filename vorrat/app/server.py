@@ -161,18 +161,26 @@ class Counter:
         cams = [cam for cam in self.cfg["cameras"] if cam["location"] == location]
         loop = asyncio.get_running_loop()
         photos = []
-        # Erst alle Fotos (möglichst gleichzeitig), dann zählen – sonst ändert sich der Ort zwischendurch
-        for cam in cams:
-            self.step = f"Foto {cam['name']}"
-            try:
-                raw = await fetch_photo(self.session, cam["source"])
-                jpeg = await loop.run_in_executor(None, prepare, raw, cam["rotation"], self.max_width)
-            except VisionError as err:
-                self.cameras[cam["slug"]]["error"] = str(err)
-                raise
-            (self.snap_dir / f"{cam['slug']}.jpg").write_bytes(jpeg)
+        # Erst alle Fotos gleichzeitig, dann zählen – sonst ändert sich der Ort zwischendurch
+        async def shoot(cam):
+            raw = await fetch_photo(self.session, cam["source"])
+            return await loop.run_in_executor(None, prepare, raw, cam["rotation"], self.max_width)
+
+        self.step = f"Foto {cams[0]['name']}" if len(cams) == 1 else f"{len(cams)} Fotos"
+        results = await asyncio.gather(*(shoot(cam) for cam in cams), return_exceptions=True)
+        failed = None
+        for cam, result in zip(cams, results):
+            if isinstance(result, VisionError):
+                self.cameras[cam["slug"]]["error"] = str(result)
+                failed = failed or result
+                continue
+            if isinstance(result, BaseException):
+                raise result
+            (self.snap_dir / f"{cam['slug']}.jpg").write_bytes(result)
             self.cameras[cam["slug"]] = {"time": time.time(), "error": ""}
-            photos.append((cam, jpeg))
+            photos.append((cam, result))
+        if failed:                          # Stand des Ortes bleibt, wenn eine Kamera fehlt
+            raise failed
         prompt = build_prompt(location, self.inventory.known_names(location), self.cfg["items_hint"])
         total = {}
         for index, (cam, jpeg) in enumerate(photos, 1):

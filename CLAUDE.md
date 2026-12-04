@@ -13,6 +13,12 @@ im Add-on-Container laufen, liegen ebenfalls im Hauptordner (`pc_agent/`, `retro
   ergänzen, sonst bietet HA kein Update an.
 - Python 4 Leerzeichen; YAML/JSON/JS/HTML/CSS 2 Leerzeichen. Keine Platzhalter/TODOs.
 - Oberflächen laufen hinter Ingress: nur relative URLs, keine externen CDNs, Zugriff nur von 172.30.32.2.
+- Python-Pakete möglichst aus Alpine (`apk add py3-…`) statt per pip: nichts wird auf dem HA-Rechner gebaut.
+  Basis-Image `ghcr.io/home-assistant/<arch>-base:3.23`; für armv7 gibt es nur noch `armv7-base:3.22`.
+  Alpine hat paho-mqtt nur in 1.6.1 (`ha_sensors.py` kann 1.x, WerWarDas braucht ≥ 2 und nimmt pip).
+- HA-Ingress entfernt `Accept-Encoding` und komprimiert selbst – vorkomprimierte Dateien bringen nichts.
+- Dateizugriffe, die mit der Datenmenge wachsen (Listen, Verläufe), in `run_in_executor`/`asyncio.to_thread`;
+  `web.run_app(…, access_log=None)`, sonst landet jede Anfrage im Add-on-Protokoll.
 
 ## Claude Code (`claude_code/`)
 Chat-Oberfläche (`rootfs/app/server.py` + `static/`), startet `claude` im stream-json-Modus, Erlaubnis-Abfragen
@@ -21,6 +27,8 @@ Chat-Oberfläche (`rootfs/app/server.py` + `static/`), startet `claude` im strea
   1568 px nach `/data/uploads` (2 Tage), Original nach `/share/claude/uploads` (30 Tage). Gesendet als
   `image`-Blöcke plus Text mit `[Angehängte Bilder (Originale): …]` (wird in der Anzeige entfernt). Verlauf liefert
   Bilder über `/api/sessions/<id>/image/<zeile>/<block>` aus der JSONL.
+- `auth_status()` merkt sich das Ergebnis `AUTH_TTL` = 60 s (die Oberfläche fragt alle 15 s `api/status` ab, jeder
+  Aufruf startet sonst `claude`); nach Login `fresh=True`, nach Logout `forget_auth()`.
 - Handy: Während Galerie/Kamera offen sind, reißt der WebSocket ab – `send()` puffert `send`/`perm` in `S.outbox`
   bis `onopen`, `visibilitychange` verbindet nach > 8 s Abwesenheit neu. Entwurf (Text + fertige Bild-IDs) in
   `sessionStorage` `cc-draft`. Dateien aus der Auswahl ohne Typprüfung annehmen (Android liefert teils `type` ""),
