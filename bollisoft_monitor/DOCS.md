@@ -18,6 +18,12 @@ Die Daten schickt der Agent `bollisoft-agent.exe` vom Server alle 10 Sekunden an
 - Webseite: Benutzer online (aktiv in den letzten 5 Minuten) und gesamt, Forenbeiträge und -themen,
   die drei letzten Forenbeiträge mit Link, Platzbedarf auf der Festplatte nach Ordnern (alle 30 Minuten
   gemessen). Der Agent liest dafür die Datenbank der Webseite nur lesend (`[website]` in der INI).
+- Drohnen Tools (ab Agent 1.2.0): Version von Betaflight und ESC Configurator, wann sie zuletzt
+  aktualisiert wurden (aus `SOURCE.txt` der App) und die letzte nächtliche Update-Prüfung der Aufgabe
+  „Bollisoft Betaflight Update“ mit Ergebnis. Der Agent findet die Apps selbst unter
+  `drohnen-tools/apps` im Ordner aus `[website] root`; andere Ordner über `[apps]` in der INI.
+  Sensoren: `sensor.bollisoft_app_betaflight_version`, `…_built` (aktualisiert), `…_checked`
+  (Update-Prüfung) und `binary_sensor.bollisoft_app_betaflight_update_error`.
 
 ## Knöpfe
 

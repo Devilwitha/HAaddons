@@ -111,6 +111,10 @@
       <div id="models" style="margin-top:8px"></div>
       <div class="muted" id="ollama-info"></div>
     </section>
+    <section class="card hidden" id="apps-card">
+      <h2>Drohnen Tools</h2>
+      <div id="apps"></div>
+    </section>
     <section class="card wide hidden" id="web">
       <h2 id="web-title">Webseite</h2>
       <div class="stats" id="web-stats"></div>
@@ -215,6 +219,7 @@ function render(s) {
     <td>${c.ok ? `${c.ms} ms` : `<span class="bad">${c.status || "keine Antwort"}</span>`}</td></tr>`).join("") || '<tr><td class="muted">Keine Checks eingerichtet</td></tr>';
   $("procs").innerHTML = r.top_processes.map((p) => `<tr><td class="break">${esc(p.name)}</td><td>${p.cpu} % · ${p.mem_mb} MB</td></tr>`).join("");
   renderWebsite(r.website || {});
+  renderApps(r.apps || [], s.now);
   const gpu = r.gpu || {};
   $("sys").innerHTML = [
     ["Betriebssystem", sys.os], ["Prozessor", sys.cpu_model], ["Grafik", gpu.Name ? `${gpu.Name}${gpu.Status && gpu.Status !== "OK" ? ` (${gpu.Status})` : ""}` : "–"],
@@ -246,6 +251,28 @@ function renderWebsite(w) {
     `<tr><td class="break">${esc(name)}</td><td>${gb(size)}</td></tr>`).join("")}</table>
     <div class="muted">gemessen ${time(st.measured)} · alle 30 min</div>` : '<div class="muted">Wird gemessen …</div>';
   $("web-error").textContent = w.error ? `Datenbank: ${w.error}` : "";
+}
+
+function ago(t, now) {
+  const days = Math.floor((now - t) / 86400);
+  return days >= 2 ? `vor ${days} Tagen` : days === 1 ? "gestern" : "heute";
+}
+
+function renderApps(apps, now) {
+  $("apps-card").classList.toggle("hidden", !apps.length);
+  const short = (t) => new Date(t * 1000).toLocaleString("de-CH", { dateStyle: "short", timeStyle: "short" });
+  $("apps").innerHTML = apps.map((a) => {
+    const version = a.version || (a.commit ? `Entwicklungsstand ${a.commit.slice(0, 7)}` : "–");
+    const c = a.check;
+    const pending = c && c.latest && c.latest !== a.version;
+    const checkLine = c ? `<div class="muted">geprüft ${short(c.time)} · <span class="${c.state === "fehler" ? "bad" : c.state === "baut" ? "warn" : "ok"}">${esc(c.message)}</span></div>` : "";
+    return `<div class="model">
+      <div class="row"><b style="white-space:nowrap">${esc(a.name)}</b><span class="break" style="text-align:right" title="Commit ${esc(a.commit)}">${esc(version)}</span></div>
+      <div class="muted">aktualisiert ${a.built ? `${short(a.built)} (${ago(a.built, now)})` : "unbekannt"}</div>
+      ${checkLine}
+      ${pending ? `<div class="warn" style="font-size:13px">Update auf ${esc(c.latest)} steht aus – die nächtliche Aufgabe spielt es ein</div>` : ""}
+    </div>`;
+  }).join("");
 }
 
 function renderActions(s) {

@@ -196,6 +196,16 @@ SWITCH2_OPTIONS=/pfad/options.json SWITCH2_NO_GUARD=1 python switch2_remote_play
 protokolliert die Bridge jede empfangene Eingabe („Testmodus - Eingabe: …“).
 Benötigt lokal: `aiohttp aiortc websockets PyYAML opencv-python-headless numpy`.
 
+## Bollisoft Server Monitor (`bollisoft_monitor/`)
+Zustand des Windows-Servers (dieser Rechner, `C:\BollisoftAgent\bollisoft-agent.exe`, Aufgabe „Bollisoft Monitor
+Agent“ als SYSTEM). Agent-Quelle und eine zweite Kopie des Add-ons liegen im Repo `FPV_Gamification_Pico` unter
+`server-monitor/` (`publish-addon.ps1` spiegelt von dort hierher) – Änderungen in beiden Kopien gleich halten.
+- Agent schickt alle 10 s `POST :8765/api/report` (Token), `entities()` in `monitor.py` macht daraus die Sensoren.
+- Web-Apps (`apps`, ab Agent 1.2.0): `drohnen-tools/apps/*/SOURCE.txt` (Version, Commit, „Gebaut am“ in Ortszeit)
+  und das Ende von `C:\Windows\Temp\tx15-werkstatt-build\update-<app>.log` (Aufgabe „Bollisoft Betaflight Update“).
+  Ältere Builds ohne „Version:“ zeigen „Entwicklungsstand <commit>“.
+- Agent bauen: `server-monitor/agent/build.ps1`, austauschen: Aufgabe stoppen, exe kopieren, Aufgabe starten.
+
 ## Vorrat (`vorrat/`)
 Vorräte mit Kameras + Ollama zählen. Code in `vorrat/app/`: `server.py` (Optionen, Warteschlange `Counter`,
 API, Ingress), `vision.py` (Fotos: `http…` oder `camera.…` über `/core/api/camera_proxy`; Ollama mit Server-Ersatz

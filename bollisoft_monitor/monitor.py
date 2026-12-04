@@ -27,7 +27,7 @@ try:
 except ImportError:  # pragma: no cover - im Add-on immer installiert
     mqtt = None
 
-VERSION = "1.1.2"
+VERSION = "1.2.0"
 OPTIONS_PATH = Path(os.environ.get("MONITOR_OPTIONS", "/data/options.json"))
 WEB_DIR = Path(__file__).resolve().parent / "web"
 AGENT_PORT = int(os.environ.get("MONITOR_AGENT_PORT", "8765"))
@@ -142,6 +142,37 @@ def entities(report, last_command):
                       "connectivity", None, "mdi:web", None), bool(check.get("ok")),
                      {"HTTP": check.get("status"), "Antwort_ms": check.get("ms"), "Adresse": check.get("url")}))
     rows += website_entities(report.get("website") or {})
+    for app in report.get("apps") or []:
+        rows += app_entities(app)
+    return rows
+
+
+def app_label(app):
+    """Version der Web-App - ältere Builds ohne Versionsnummer zeigen den Commit."""
+    if app.get("version"):
+        return app["version"]
+    return f"Entwicklungsstand {app['commit'][:7]}" if app.get("commit") else None
+
+
+def app_entities(app):
+    """Selbst gebaute Web-App (Betaflight, ESC Configurator): Version, gebaut, letzte Update-Prüfung."""
+    name, key = app.get("name") or "App", f"app_{slug(app.get('name') or 'app')}"
+    check = app.get("check") or {}
+    latest = check.get("latest") or None
+    rows = [((f"{key}_version", "sensor", f"{name} Version", None, None, None, "mdi:tag", None), app_label(app),
+             {"Commit": app.get("commit"), "Quellcode": app.get("source"), "Lizenz": app.get("license"),
+              "gebaut": iso(app["built"]) if app.get("built") else None, "neueste": latest,
+              "Update_steht_aus": bool(latest and latest != app.get("version")), "Ordner": app.get("folder")})]
+    if app.get("built"):
+        rows.append(((f"{key}_built", "sensor", f"{name} aktualisiert", None, "timestamp", None, "mdi:update", None),
+                     iso(app["built"]), None))
+    if check.get("time"):
+        rows += [
+            ((f"{key}_checked", "sensor", f"{name} Update-Prüfung", None, "timestamp", None, "mdi:cloud-check-outline",
+              "diagnostic"), iso(check["time"]), {"Ergebnis": check.get("message"), "neueste": latest}),
+            ((f"{key}_update_error", "binary_sensor", f"{name} Update-Fehler", None, "problem", None, "mdi:alert",
+              "diagnostic"), check.get("state") == "fehler", {"Meldung": check.get("message")}),
+        ]
     return rows
 
 

@@ -1,5 +1,12 @@
 # Änderungen
 
+## 1.2.0
+
+- Neu: Karte „Drohnen Tools“ und Sensoren für die selbst gebauten Web-Apps (Betaflight, ESC Configurator):
+  installierte Version, wann sie zuletzt aktualisiert wurde, letzte nächtliche Update-Prüfung mit Ergebnis,
+  Hinweis „Update steht aus“ und ein Problem-Sensor, wenn das automatische Update fehlschlägt.
+  Braucht den Agenten ab 1.2.0
+
 ## 1.1.2
 
 - Fehler behoben: Das Add-on bekam kein Supervisor-Token (s6-overlay leerte die Umgebung). Darum legte es weder MQTT- noch REST-Sensoren an
